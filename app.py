@@ -1,12 +1,14 @@
 import os
 import io
 import gc
+from datetime import datetime
 import urllib.request
 import duckdb
 import streamlit as st
 import pandas as pd
 import folium
 from streamlit_folium import st_folium
+from huggingface_hub import HfApi, hf_hub_download
 
 st.set_page_config(page_title="Mapa de Leads - RJ", layout="wide")
 
@@ -17,6 +19,8 @@ USUARIOS_PERMITIDOS = st.secrets.get("usuarios", {
 
 if "logado" not in st.session_state:
     st.session_state["logado"] = False
+if "usuario_atual" not in st.session_state:
+    st.session_state["usuario_atual"] = ""
 if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 
@@ -30,29 +34,36 @@ if not st.session_state["logado"]:
         if submit:
             if usuario in USUARIOS_PERMITIDOS and USUARIOS_PERMITIDOS[usuario] == senha:
                 st.session_state["logado"] = True
+                st.session_state["usuario_atual"] = usuario
                 st.rerun()
             else:
                 st.error("Usuário ou senha incorretos.")
     st.stop()
 
-col_titulo, col_sair = st.columns([6, 1])
+col_titulo, col_user, col_sair = st.columns([5, 1.5, 1])
 with col_titulo:
     st.title("Monitoramento de Leads Ativos - RJ")
+with col_user:
+    st.caption(f"Usuário: **{st.session_state['usuario_atual']}**")
 with col_sair:
     if st.button("Sair", use_container_width=True):
         st.session_state["logado"] = False
+        st.session_state["usuario_atual"] = ""
         st.rerun()
 
 ARQUIVO_PARQUET = "leads_rj_completo.parquet"
+ARQUIVO_CONTATOS = "contatos_leads.csv"
+HF_REPO_ID = st.secrets.get("HF_REPO_ID", "torozin/base-cnpj-rj")
+HF_TOKEN = st.secrets.get("HF_TOKEN", "")
 
+# Sincroniza base principal se não existir no container
 if not os.path.exists(ARQUIVO_PARQUET):
     url_parquet = st.secrets.get("PARQUET_URL", "")
-    hf_token = st.secrets.get("HF_TOKEN", "")
     if url_parquet:
         with st.spinner("Sincronizando base de dados do Estado do RJ..."):
             req = urllib.request.Request(url_parquet)
-            if hf_token:
-                req.add_header("Authorization", f"Bearer {hf_token}")
+            if HF_TOKEN:
+                req.add_header("Authorization", f"Bearer {HF_TOKEN}")
             with urllib.request.urlopen(req) as resp, open(ARQUIVO_PARQUET, "wb") as out_file:
                 while True:
                     bloco = resp.read(1024 * 1024)
@@ -63,6 +74,68 @@ if not os.path.exists(ARQUIVO_PARQUET):
         st.error("Base de dados não encontrada e 'PARQUET_URL' não configurado.")
         st.stop()
 
+# --- FUNÇÕES DE PERSISTÊNCIA DE CONTATOS (HUGGING FACE + LOCAL) ---
+COLUNAS_CONTATOS = ["cnpj", "empresa", "status", "observacao", "usuario", "data_contato"]
+
+def carregar_contatos():
+    if "df_contatos" in st.session_state:
+        return st.session_state["df_contatos"]
+
+    df_c = pd.DataFrame(columns=COLUNAS_CONTATOS)
+    try:
+        if HF_TOKEN:
+            caminho_baixado = hf_hub_download(
+                repo_id=HF_REPO_ID,
+                filename=ARQUIVO_CONTATOS,
+                repo_type="dataset",
+                token=HF_TOKEN,
+                force_download=True
+            )
+            df_c = pd.read_csv(caminho_baixado, dtype=str).fillna("")
+        elif os.path.exists(ARQUIVO_CONTATOS):
+            df_c = pd.read_csv(ARQUIVO_CONTATOS, dtype=str).fillna("")
+    except Exception:
+        # Se o arquivo ainda não existir no Hugging Face na primeira vez, inicia vazio
+        if os.path.exists(ARQUIVO_CONTATOS):
+            df_c = pd.read_csv(ARQUIVO_CONTATOS, dtype=str).fillna("")
+
+    st.session_state["df_contatos"] = df_c
+    return df_c
+
+def salvar_contato(cnpj, empresa, status, observacao, usuario):
+    df_c = carregar_contatos().copy()
+    agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+
+    # Remove registro anterior do mesmo CNPJ para manter o status mais recente
+    df_c = df_c[df_c["cnpj"] != str(cnpj)]
+
+    if status != "Remover Marcação (Pendente)":
+        novo = pd.DataFrame([{
+            "cnpj": str(cnpj),
+            "empresa": str(empresa),
+            "status": str(status),
+            "observacao": str(observacao).strip(),
+            "usuario": str(usuario),
+            "data_contato": agora
+        }])
+        df_c = pd.concat([novo, df_c], ignore_index=True)
+
+    df_c.to_csv(ARQUIVO_CONTATOS, index=False, encoding="utf-8-sig")
+    st.session_state["df_contatos"] = df_c
+
+    # Envia o histórico atualizado para o Hugging Face Dataset para persistir na nuvem
+    if HF_TOKEN:
+        api = HfApi(token=HF_TOKEN)
+        api.upload_file(
+            path_or_fileobj=ARQUIVO_CONTATOS,
+            path_in_repo=ARQUIVO_CONTATOS,
+            repo_id=HF_REPO_ID,
+            repo_type="dataset",
+            commit_message=f"Contato registrado: {cnpj} ({usuario})"
+        )
+
+df_contatos = carregar_contatos()
+
 @st.cache_resource
 def get_conexao():
     con = duckdb.connect(database=":memory:")
@@ -72,7 +145,6 @@ def get_conexao():
 
 con = get_conexao()
 
-# Coordenadas de referência para bairros da capital quando a API devolve o centroide genérico do Centro
 CENTROIDES_BAIRROS_RJ = {
     "SANTA CRUZ": (-22.9197, -43.6852),
     "CAMPO GRANDE": (-22.9035, -43.5591),
@@ -142,7 +214,7 @@ def listar_opcoes_distintas(coluna, cidade, bairro):
 
 # --- FILTROS RESPONSIVOS NO CORPO DA PÁGINA ---
 with st.expander("Filtros de Segmentação", expanded=True):
-    col1, col2 = st.columns(2)
+    col1, col2, col_st = st.columns([2, 2, 1.5])
     with col1:
         municipios_qtd = listar_municipios()
         opcoes_cidades = [f"{c} ({q:,})".replace(",", ".") for c, q in municipios_qtd]
@@ -153,6 +225,11 @@ with st.expander("Filtros de Segmentação", expanded=True):
         opcoes_bairros = ["Todos"] + [f"{b} ({q:,})".replace(",", ".") for b, q in bairros_qtd]
         bairro_label = st.selectbox("Bairro", options=opcoes_bairros)
         bairro_selecionado = bairro_label.rsplit(" (", 1)[0] if bairro_label != "Todos" else "Todos"
+    with col_st:
+        filtro_contato = st.selectbox(
+            "Status de Contato",
+            ["Todos", "Apenas Não Contatados", "Apenas Já Contatados"]
+        )
 
     col3, col4 = st.columns(2)
     with col3:
@@ -183,7 +260,6 @@ with st.expander("Filtros de Segmentação", expanded=True):
             ["Todas"] + listar_opcoes_distintas("atividade_principal", cidade_selecionada, bairro_selecionado)
         )
 
-# Reseta ponto clicado se os filtros mudarem
 chave_filtro_atual = (
     cidade_selecionada, bairro_selecionado, classificacao_selecionada,
     natureza_selecionada, idade_selecionada, capital_selecionado, atividade_selecionada
@@ -192,7 +268,6 @@ if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
     st.session_state["ponto_clicado"] = None
     st.session_state["ultimo_filtro"] = chave_filtro_atual
 
-# Monta consulta SQL dinâmica
 condicoes = ["cidade = ?"]
 params = [cidade_selecionada]
 
@@ -215,10 +290,23 @@ if atividade_selecionada != "Todas":
     condicoes.append("atividade_principal = ?")
     params.append(atividade_selecionada)
 
+# Aplica filtro de CNPJs já contatados ou não contatados se houver registros
+cnpjs_contatados_lista = df_contatos["cnpj"].dropna().unique().tolist()
+if filtro_contato == "Apenas Já Contatados":
+    if cnpjs_contatados_lista:
+        placeholders = ",".join(["?"] * len(cnpjs_contatados_lista))
+        condicoes.append(f"cnpj IN ({placeholders})")
+        params.extend(cnpjs_contatados_lista)
+    else:
+        condicoes.append("1 = 0")
+elif filtro_contato == "Apenas Não Contatados" and cnpjs_contatados_lista:
+    placeholders = ",".join(["?"] * len(cnpjs_contatados_lista))
+    condicoes.append(f"cnpj NOT IN ({placeholders})")
+    params.extend(cnpjs_contatados_lista)
+
 clausula_where = " AND ".join(condicoes)
 filtro_geo_rj = "latitude BETWEEN -23.5 AND -20.7 AND longitude BETWEEN -45.0 AND -40.9"
 
-# Expressão SQL que corrige coordenadas genéricas do Centro do RJ usando o centroide real do bairro quando necessário
 centro_bairro_fallback = CENTROIDES_BAIRROS_RJ.get(bairro_selecionado)
 if cidade_selecionada == "RIO DE JANEIRO" and bairro_selecionado != "Todos" and bairro_selecionado != "CENTRO" and centro_bairro_fallback:
     lat_fb, lon_fb = centro_bairro_fallback
@@ -242,15 +330,13 @@ else:
 
 total_filtrado = con.execute(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {clausula_where}", params).fetchone()[0]
 
-# --- AGRUPA POR COORDENADA ÚNICA (1 PINO POR LOCAL DISTINTO) ---
 LIMITE_PONTOS_MAPA = 500
 pontos_unicos = con.execute(f"""
     SELECT
         {expr_lat} AS lat_grp,
         {expr_lon} AS lon_grp,
         COUNT(*) AS qtd_empresas,
-        MIN(nome_exibicao) AS exemplo_empresa,
-        MIN(endereco) AS exemplo_endereco
+        MIN(nome_exibicao) AS exemplo_empresa
     FROM '{ARQUIVO_PARQUET}'
     WHERE {clausula_where} AND {filtro_geo_rj}
     GROUP BY lat_grp, lon_grp
@@ -258,13 +344,13 @@ pontos_unicos = con.execute(f"""
     LIMIT {LIMITE_PONTOS_MAPA}
 """, params).df()
 
-m1, m2 = st.columns(2)
-m1.metric("Total de Empresas Filtradas", f"{total_filtrado:,}".replace(",", "."))
-m2.metric("Locais Distintos no Mapa", f"{len(pontos_unicos):,}".replace(",", "."))
+m1, m2, m3 = st.columns(3)
+m1.metric("Empresas Filtradas", f"{total_filtrado:,}".replace(",", "."))
+m2.metric("Locais no Mapa", f"{len(pontos_unicos):,}".replace(",", "."))
+m3.metric("Total Já Contatados (Geral)", f"{len(df_contatos):,}".replace(",", "."))
 
-st.caption("Cada ponto no mapa agrupa todas as empresas daquela coordenada. **Clique em um ponto no mapa** para filtrar apenas os CNPJs daquele local na planilha abaixo.")
+st.caption("Cada ponto agrupa as empresas daquela coordenada. **Clique em um ponto no mapa** para filtrar apenas os CNPJs daquele local na planilha abaixo.")
 
-# --- CONSTRUÇÃO DO MAPA INTERATIVO ---
 if not pontos_unicos.empty:
     lat_centro = float(pontos_unicos['lat_grp'].median())
     lon_centro = float(pontos_unicos['lon_grp'].median())
@@ -280,13 +366,11 @@ for _, row in pontos_unicos.iterrows():
     qtd = int(row['qtd_empresas'])
     raio = 7 if qtd == 1 else (9 if qtd <= 5 else (11 if qtd <= 20 else 14))
     cor = "#ff4b4b" if qtd == 1 else "#d9534f"
-    
     texto_tooltip = (
         f"1 empresa: {row['exemplo_empresa']} (Clique para filtrar)"
         if qtd == 1 else
         f"{qtd} empresas neste ponto (Ex: {row['exemplo_empresa']}) — Clique para filtrar"
     )
-    
     folium.CircleMarker(
         location=[row['lat_grp'], row['lon_grp']],
         radius=raio,
@@ -298,11 +382,10 @@ for _, row in pontos_unicos.iterrows():
         tooltip=texto_tooltip
     ).add_to(mapa)
 
-# Captura o clique no pino do mapa
 retorno_mapa = st_folium(
     mapa,
     use_container_width=True,
-    height=480,
+    height=460,
     returned_objects=["last_object_clicked"]
 )
 
@@ -313,7 +396,7 @@ if retorno_mapa and retorno_mapa.get("last_object_clicked"):
         st.session_state["ponto_clicado"] = novo_ponto
         st.rerun()
 
-# --- FILTRA A PLANILHA PELO PONTO CLICADO NO MAPA (SE HOUVER) ---
+# --- TABELA COM STATUS DE CONTATO ---
 st.divider()
 ponto_ativo = st.session_state["ponto_clicado"]
 
@@ -334,7 +417,6 @@ else:
 total_tabela = con.execute(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}", params).fetchone()[0]
 st.subheader(f"Base de Leads Filtrados ({total_tabela:,} registros)".replace(",", "."))
 
-LIMITE_EXPORTACAO = 50000
 df_previa = con.execute(f"""
     SELECT
         cnpj AS "CNPJ",
@@ -354,8 +436,64 @@ df_previa = con.execute(f"""
     LIMIT 1000
 """, params).df()
 
+# Cruza a prévia com o histórico de contatos salvos
+if not df_previa.empty:
+    mapa_status = {}
+    mapa_obs = {}
+    for _, c_row in df_contatos.iterrows():
+        mapa_status[c_row["cnpj"]] = f"✅ {c_row['status']} ({c_row['usuario']} - {c_row['data_contato']})"
+        mapa_obs[c_row["cnpj"]] = c_row["observacao"]
+
+    df_previa.insert(0, "Status Contato", df_previa["CNPJ"].map(mapa_status).fillna("⏳ Pendente"))
+    df_previa.insert(1, "Obs. Contato", df_previa["CNPJ"].map(mapa_obs).fillna(""))
+
 st.dataframe(df_previa, use_container_width=True, hide_index=True)
 
+# --- FORMULÁRIO PARA SALVAR CONTATO REALIZADO ---
+st.divider()
+st.subheader("Registrar Contato Realizado")
+
+if not df_previa.empty:
+    opcoes_leads = [
+        f"{row['CNPJ']} | {row['Empresa']} ({row['Telefone']})"
+        for _, row in df_previa.iterrows()
+    ]
+    with st.form("form_registrar_contato"):
+        c_lead, c_status = st.columns([2.5, 1.5])
+        with c_lead:
+            lead_escolhido = st.selectbox("Selecione o Lead da lista acima", options=opcoes_leads)
+        with c_status:
+            status_escolhido = st.selectbox(
+                "Resultado do Contato",
+                [
+                    "Contatado - Em Negociação",
+                    "Contatado - Retornar Depois",
+                    "Contatado - Sem Interesse",
+                    "Contatado - Número Inexistente",
+                    "Fechado / Cliente",
+                    "Remover Marcação (Pendente)"
+                ]
+            )
+        obs_texto = st.text_input("Observação (ex.: Nome de quem atendeu, retorno agendado, proposta enviada)")
+        btn_salvar = st.form_submit_button("Salvar Registro de Contato", use_container_width=True)
+
+        if btn_salvar and lead_escolhido:
+            cnpj_sel = lead_escolhido.split(" | ", 1)[0].strip()
+            empresa_sel = lead_escolhido.split(" | ", 1)[1].rsplit(" (", 1)[0].strip()
+            with st.spinner("Salvando registro na nuvem..."):
+                salvar_contato(
+                    cnpj=cnpj_sel,
+                    empresa=empresa_sel,
+                    status=status_escolhido,
+                    observacao=obs_texto,
+                    usuario=st.session_state["usuario_atual"]
+                )
+            st.success(f"Contato com **{empresa_sel}** salvo com sucesso!")
+            st.rerun()
+
+# --- EXPORTAÇÃO LEVE SOB DEMANDA ---
+st.divider()
+LIMITE_EXPORTACAO = 50000
 if total_tabela > LIMITE_EXPORTACAO:
     st.warning(f"O filtro atual possui {total_tabela:,} registros. Refine por Bairro, Atividade ou clique em um ponto no mapa para liberar a exportação (limite de 50.000 linhas na nuvem).".replace(",", "."))
 else:
@@ -371,6 +509,11 @@ else:
                     bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
                 FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
             """, params).df()
+            if not df_contatos.empty:
+                df_exp = df_exp.merge(
+                    df_contatos[["cnpj", "status", "observacao", "usuario", "data_contato"]],
+                    left_on="CNPJ", right_on="cnpj", how="left"
+                ).drop(columns=["cnpj"])
             csv_data = df_exp.to_csv(index=False, sep=';', encoding='utf-8-sig').encode('utf-8-sig')
             del df_exp
             gc.collect()
@@ -394,6 +537,11 @@ else:
                         bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
                     FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
                 """, params).df()
+                if not df_contatos.empty:
+                    df_exp = df_exp.merge(
+                        df_contatos[["cnpj", "status", "observacao", "usuario", "data_contato"]],
+                        left_on="CNPJ", right_on="cnpj", how="left"
+                    ).drop(columns=["cnpj"])
                 buf = io.BytesIO()
                 with pd.ExcelWriter(buf, engine='openpyxl') as writer:
                     df_exp.to_excel(writer, index=False, sheet_name='Leads')
