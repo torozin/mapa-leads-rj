@@ -1,6 +1,9 @@
 import os
 import io
 import gc
+import time
+import hmac
+import hashlib
 from datetime import datetime
 import urllib.request
 import duckdb
@@ -17,6 +20,33 @@ USUARIOS_PERMITIDOS = st.secrets.get("usuarios", {
     "vendedor1": "rj2026"
 })
 
+CHAVE_SESSAO = st.secrets.get("HF_TOKEN", "chave-interna-leads-rj-2026")
+TEMPO_SESSAO_SEGUNDOS = 20 * 60  # Mantém logado por 20 minutos mesmo se o navegador recarregar
+
+def gerar_token_sessao(usuario: str) -> str:
+    expira_em = int(time.time()) + TEMPO_SESSAO_SEGUNDOS
+    payload = f"{usuario}:{expira_em}"
+    assinatura = hmac.new(CHAVE_SESSAO.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
+    return f"{usuario}.{expira_em}.{assinatura}"
+
+def validar_token_sessao(token: str):
+    if not token or token.count(".") != 2:
+        return None
+    usuario, expira_str, assinatura = token.split(".")
+    if usuario not in USUARIOS_PERMITIDOS:
+        return None
+    try:
+        expira_em = int(expira_str)
+    except ValueError:
+        return None
+    if time.time() > expira_em:
+        return None
+    payload = f"{usuario}:{expira_em}"
+    assinatura_esperada = hmac.new(CHAVE_SESSAO.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
+    if hmac.compare_digest(assinatura, assinatura_esperada):
+        return usuario
+    return None
+
 if "logado" not in st.session_state:
     st.session_state["logado"] = False
 if "usuario_atual" not in st.session_state:
@@ -25,6 +55,22 @@ if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 if "cnpj_selecionado_tabela" not in st.session_state:
     st.session_state["cnpj_selecionado_tabela"] = None
+
+# Restaura e renova a sessão automaticamente se houver token válido na URL (evita queda no celular/inatividade)
+token_url = st.query_params.get("sessao", "")
+usuario_valido = validar_token_sessao(token_url)
+
+if usuario_valido:
+    st.session_state["logado"] = True
+    st.session_state["usuario_atual"] = usuario_valido
+    st.query_params["sessao"] = gerar_token_sessao(usuario_valido)
+elif st.session_state["logado"] and st.session_state["usuario_atual"]:
+    st.query_params["sessao"] = gerar_token_sessao(st.session_state["usuario_atual"])
+else:
+    st.session_state["logado"] = False
+    st.session_state["usuario_atual"] = ""
+    if "sessao" in st.query_params:
+        del st.query_params["sessao"]
 
 if not st.session_state["logado"]:
     st.title("Acesso Restrito - Prospecção de Leads")
@@ -37,6 +83,7 @@ if not st.session_state["logado"]:
             if usuario in USUARIOS_PERMITIDOS and USUARIOS_PERMITIDOS[usuario] == senha:
                 st.session_state["logado"] = True
                 st.session_state["usuario_atual"] = usuario
+                st.query_params["sessao"] = gerar_token_sessao(usuario)
                 st.rerun()
             else:
                 st.error("Usuário ou senha incorretos.")
@@ -46,11 +93,13 @@ col_titulo, col_user, col_sair = st.columns([5, 1.5, 1])
 with col_titulo:
     st.title("Monitoramento de Leads Ativos - RJ")
 with col_user:
-    st.caption(f"Usuário: **{st.session_state['usuario_atual']}**")
+    st.caption(f"Usuário: **{st.session_state['usuario_atual']}** (Sessão ativa)")
 with col_sair:
     if st.button("Sair", use_container_width=True):
         st.session_state["logado"] = False
         st.session_state["usuario_atual"] = ""
+        if "sessao" in st.query_params:
+            del st.query_params["sessao"]
         st.rerun()
 
 ARQUIVO_PARQUET = "leads_rj_completo.parquet"
@@ -395,7 +444,7 @@ if retorno_mapa and retorno_mapa.get("last_object_clicked"):
         st.session_state["cnpj_selecionado_tabela"] = None
         st.rerun()
 
-# --- TABELA INTERATIVA COM SELEÇÃO DE LINHA (PC E CELULAR) ---
+# --- TABELA INTERATIVA COM DATA DE CONTATO EM DESTAQUE ---
 st.divider()
 ponto_ativo = st.session_state["ponto_clicado"]
 
@@ -439,13 +488,16 @@ df_previa = con.execute(f"""
 
 if not df_previa.empty:
     mapa_status = {}
+    mapa_data = {}
     mapa_obs = {}
     for _, c_row in df_contatos.iterrows():
-        mapa_status[c_row["cnpj"]] = f"✅ {c_row['status']} ({c_row['usuario']} - {c_row['data_contato']})"
+        mapa_status[c_row["cnpj"]] = f"✅ {c_row['status']} ({c_row['usuario']})"
+        mapa_data[c_row["cnpj"]] = c_row["data_contato"]
         mapa_obs[c_row["cnpj"]] = c_row["observacao"]
 
     df_previa.insert(0, "Status Contato", df_previa["CNPJ"].map(mapa_status).fillna("⏳ Pendente"))
-    df_previa.insert(1, "Obs. Contato", df_previa["CNPJ"].map(mapa_obs).fillna(""))
+    df_previa.insert(1, "Data Contato", df_previa["CNPJ"].map(mapa_data).fillna("-"))
+    df_previa.insert(2, "Obs. Contato", df_previa["CNPJ"].map(mapa_obs).fillna(""))
 
 evento_tabela = st.dataframe(
     df_previa,
@@ -456,7 +508,6 @@ evento_tabela = st.dataframe(
     key="tabela_leads"
 )
 
-# Captura a linha clicada/tocada na tabela (funciona tanto no PC quanto no toque do celular)
 linhas_selecionadas = evento_tabela.selection.rows if evento_tabela and hasattr(evento_tabela, "selection") else []
 if linhas_selecionadas and not df_previa.empty:
     idx_sel = linhas_selecionadas[0]
@@ -473,7 +524,6 @@ if not df_previa.empty:
         for _, row in df_previa.iterrows()
     ]
 
-    # Define o índice padrão do selectbox baseado no clique na tabela
     indice_padrao = 0
     cnpj_alvo = st.session_state.get("cnpj_selecionado_tabela")
     if cnpj_alvo:
@@ -481,7 +531,6 @@ if not df_previa.empty:
         if matches:
             indice_padrao = int(matches[0])
 
-    # Sincroniza o widget selectbox quando a seleção na tabela muda
     if st.session_state.get("ultimo_cnpj_sincronizado") != cnpj_alvo:
         st.session_state["select_lead_form"] = opcoes_leads[indice_padrao]
         st.session_state["ultimo_cnpj_sincronizado"] = cnpj_alvo
@@ -493,11 +542,9 @@ if not df_previa.empty:
         key="select_lead_form"
     )
 
-    # Exibe cartão resumo do cliente selecionado (ideal para visualizar dados e ligar no celular)
     cnpj_atual_form = lead_escolhido.split(" | ", 1)[0].strip()
     linha_cliente = df_previa[df_previa["CNPJ"] == cnpj_atual_form].iloc[0]
 
-    # Busca se já existe histórico salvo para preencher status e observação anteriores
     status_opcoes = [
         "Contatado - Em Negociação",
         "Contatado - Retornar Depois",
@@ -508,15 +555,20 @@ if not df_previa.empty:
     ]
     idx_status_padrao = 0
     obs_anterior = ""
+    info_ultimo_contato = "Nenhum contato registrado ainda."
     reg_existente = df_contatos[df_contatos["cnpj"] == cnpj_atual_form]
     if not reg_existente.empty:
         st_salvo = reg_existente.iloc[0]["status"]
         obs_anterior = reg_existente.iloc[0]["observacao"]
+        dt_salva = reg_existente.iloc[0]["data_contato"]
+        usr_salvo = reg_existente.iloc[0]["usuario"]
+        info_ultimo_contato = f"📅 **Último contato:** {dt_salva} por **{usr_salvo}** ({st_salvo})"
         if st_salvo in status_opcoes:
             idx_status_padrao = status_opcoes.index(st_salvo)
 
     with st.container(border=True):
         st.markdown(f"**🏢 {linha_cliente['Empresa']}** (`{linha_cliente['CNPJ']}`)")
+        st.caption(info_ultimo_contato)
         c_info1, c_info2 = st.columns(2)
         with c_info1:
             st.markdown(f"👤 **Sócio:** {linha_cliente['Sócio-Administrador']}")
@@ -569,7 +621,7 @@ else:
             """, params).df()
             if not df_contatos.empty:
                 df_exp = df_exp.merge(
-                    df_contatos[["cnpj", "status", "observacao", "usuario", "data_contato"]],
+                    df_contatos[["cnpj", "status", "data_contato", "observacao", "usuario"]],
                     left_on="CNPJ", right_on="cnpj", how="left"
                 ).drop(columns=["cnpj"])
             csv_data = df_exp.to_csv(index=False, sep=';', encoding='utf-8-sig').encode('utf-8-sig')
@@ -597,7 +649,7 @@ else:
                 """, params).df()
                 if not df_contatos.empty:
                     df_exp = df_exp.merge(
-                        df_contatos[["cnpj", "status", "observacao", "usuario", "data_contato"]],
+                        df_contatos[["cnpj", "status", "data_contato", "observacao", "usuario"]],
                         left_on="CNPJ", right_on="cnpj", how="left"
                     ).drop(columns=["cnpj"])
                 buf = io.BytesIO()
