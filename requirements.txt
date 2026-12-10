@@ -5,3 +5,4 @@ streamlit-folium
 duckdb
 pyarrow
 openpyxl
+huggingface_hub
