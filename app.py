@@ -195,8 +195,8 @@ leads_para_plotar = con.execute(f"""
         cnpj, nome_exibicao, socio_administrador, telefone_contato,
         atividade_principal, classificacao, natureza_juridica,
         data_abertura, faixa_idade, capital_social, endereco,
-        latitude + (((HASH(cnpj) % 1000) - 500) * 0.0000004) AS lat_plot,
-        longitude + (((HASH(cnpj || 'x') % 1000) - 500) * 0.0000004) AS lon_plot
+        latitude + ((CAST(HASH(cnpj) % 1000 AS INTEGER) - 500) * 0.0000004) AS lat_plot,
+         longitude + ((CAST(HASH(cnpj || 'x') % 1000 AS INTEGER) - 500) * 0.0000004) AS lon_plot
     FROM '{ARQUIVO_PARQUET}'
     WHERE {clausula_where} AND {filtro_geo_rj}
     LIMIT {LIMITE_MAPA}
