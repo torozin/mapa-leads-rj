@@ -23,6 +23,8 @@ if "usuario_atual" not in st.session_state:
     st.session_state["usuario_atual"] = ""
 if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
+if "cnpj_selecionado_tabela" not in st.session_state:
+    st.session_state["cnpj_selecionado_tabela"] = None
 
 if not st.session_state["logado"]:
     st.title("Acesso Restrito - Prospecção de Leads")
@@ -56,7 +58,6 @@ ARQUIVO_CONTATOS = "contatos_leads.csv"
 HF_REPO_ID = st.secrets.get("HF_REPO_ID", "torozin/base-cnpj-rj")
 HF_TOKEN = st.secrets.get("HF_TOKEN", "")
 
-# Sincroniza base principal se não existir no container
 if not os.path.exists(ARQUIVO_PARQUET):
     url_parquet = st.secrets.get("PARQUET_URL", "")
     if url_parquet:
@@ -74,7 +75,7 @@ if not os.path.exists(ARQUIVO_PARQUET):
         st.error("Base de dados não encontrada e 'PARQUET_URL' não configurado.")
         st.stop()
 
-# --- FUNÇÕES DE PERSISTÊNCIA DE CONTATOS (HUGGING FACE + LOCAL) ---
+# --- PERSISTÊNCIA DE CONTATOS (HUGGING FACE + LOCAL) ---
 COLUNAS_CONTATOS = ["cnpj", "empresa", "status", "observacao", "usuario", "data_contato"]
 
 def carregar_contatos():
@@ -95,7 +96,6 @@ def carregar_contatos():
         elif os.path.exists(ARQUIVO_CONTATOS):
             df_c = pd.read_csv(ARQUIVO_CONTATOS, dtype=str).fillna("")
     except Exception:
-        # Se o arquivo ainda não existir no Hugging Face na primeira vez, inicia vazio
         if os.path.exists(ARQUIVO_CONTATOS):
             df_c = pd.read_csv(ARQUIVO_CONTATOS, dtype=str).fillna("")
 
@@ -106,7 +106,6 @@ def salvar_contato(cnpj, empresa, status, observacao, usuario):
     df_c = carregar_contatos().copy()
     agora = datetime.now().strftime("%d/%m/%Y %H:%M")
 
-    # Remove registro anterior do mesmo CNPJ para manter o status mais recente
     df_c = df_c[df_c["cnpj"] != str(cnpj)]
 
     if status != "Remover Marcação (Pendente)":
@@ -123,7 +122,6 @@ def salvar_contato(cnpj, empresa, status, observacao, usuario):
     df_c.to_csv(ARQUIVO_CONTATOS, index=False, encoding="utf-8-sig")
     st.session_state["df_contatos"] = df_c
 
-    # Envia o histórico atualizado para o Hugging Face Dataset para persistir na nuvem
     if HF_TOKEN:
         api = HfApi(token=HF_TOKEN)
         api.upload_file(
@@ -212,7 +210,7 @@ def listar_opcoes_distintas(coluna, cidade, bairro):
     """, params).df()
     return df_op['val'].tolist()
 
-# --- FILTROS RESPONSIVOS NO CORPO DA PÁGINA ---
+# --- FILTROS RESPONSIVOS ---
 with st.expander("Filtros de Segmentação", expanded=True):
     col1, col2, col_st = st.columns([2, 2, 1.5])
     with col1:
@@ -262,10 +260,11 @@ with st.expander("Filtros de Segmentação", expanded=True):
 
 chave_filtro_atual = (
     cidade_selecionada, bairro_selecionado, classificacao_selecionada,
-    natureza_selecionada, idade_selecionada, capital_selecionado, atividade_selecionada
+    natureza_selecionada, idade_selecionada, capital_selecionado, atividade_selecionada, filtro_contato
 )
 if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
     st.session_state["ponto_clicado"] = None
+    st.session_state["cnpj_selecionado_tabela"] = None
     st.session_state["ultimo_filtro"] = chave_filtro_atual
 
 condicoes = ["cidade = ?"]
@@ -290,7 +289,6 @@ if atividade_selecionada != "Todas":
     condicoes.append("atividade_principal = ?")
     params.append(atividade_selecionada)
 
-# Aplica filtro de CNPJs já contatados ou não contatados se houver registros
 cnpjs_contatados_lista = df_contatos["cnpj"].dropna().unique().tolist()
 if filtro_contato == "Apenas Já Contatados":
     if cnpjs_contatados_lista:
@@ -385,7 +383,7 @@ for _, row in pontos_unicos.iterrows():
 retorno_mapa = st_folium(
     mapa,
     use_container_width=True,
-    height=460,
+    height=440,
     returned_objects=["last_object_clicked"]
 )
 
@@ -394,9 +392,10 @@ if retorno_mapa and retorno_mapa.get("last_object_clicked"):
     novo_ponto = (round(clicado["lat"], 5), round(clicado["lng"], 5))
     if st.session_state["ponto_clicado"] != novo_ponto:
         st.session_state["ponto_clicado"] = novo_ponto
+        st.session_state["cnpj_selecionado_tabela"] = None
         st.rerun()
 
-# --- TABELA COM STATUS DE CONTATO ---
+# --- TABELA INTERATIVA COM SELEÇÃO DE LINHA (PC E CELULAR) ---
 st.divider()
 ponto_ativo = st.session_state["ponto_clicado"]
 
@@ -408,6 +407,7 @@ if ponto_ativo:
     with col_limpar:
         if st.button("Mostrar todos do bairro", use_container_width=True):
             st.session_state["ponto_clicado"] = None
+            st.session_state["cnpj_selecionado_tabela"] = None
             st.rerun()
 
     clausula_tabela = f"{clausula_where} AND ABS(({expr_lat}) - {lat_c}) < 0.00015 AND ABS(({expr_lon}) - {lon_c}) < 0.00015"
@@ -416,6 +416,7 @@ else:
 
 total_tabela = con.execute(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}", params).fetchone()[0]
 st.subheader(f"Base de Leads Filtrados ({total_tabela:,} registros)".replace(",", "."))
+st.caption("👆 **Toque ou clique em qualquer cliente na tabela abaixo** para preencher automaticamente o formulário de contato logo em seguida.")
 
 df_previa = con.execute(f"""
     SELECT
@@ -436,7 +437,6 @@ df_previa = con.execute(f"""
     LIMIT 1000
 """, params).df()
 
-# Cruza a prévia com o histórico de contatos salvos
 if not df_previa.empty:
     mapa_status = {}
     mapa_obs = {}
@@ -447,9 +447,23 @@ if not df_previa.empty:
     df_previa.insert(0, "Status Contato", df_previa["CNPJ"].map(mapa_status).fillna("⏳ Pendente"))
     df_previa.insert(1, "Obs. Contato", df_previa["CNPJ"].map(mapa_obs).fillna(""))
 
-st.dataframe(df_previa, use_container_width=True, hide_index=True)
+evento_tabela = st.dataframe(
+    df_previa,
+    use_container_width=True,
+    hide_index=True,
+    on_select="rerun",
+    selection_mode="single-row",
+    key="tabela_leads"
+)
 
-# --- FORMULÁRIO PARA SALVAR CONTATO REALIZADO ---
+# Captura a linha clicada/tocada na tabela (funciona tanto no PC quanto no toque do celular)
+linhas_selecionadas = evento_tabela.selection.rows if evento_tabela and hasattr(evento_tabela, "selection") else []
+if linhas_selecionadas and not df_previa.empty:
+    idx_sel = linhas_selecionadas[0]
+    if idx_sel < len(df_previa):
+        st.session_state["cnpj_selecionado_tabela"] = df_previa.iloc[idx_sel]["CNPJ"]
+
+# --- FORMULÁRIO SINCRONIZADO COM A TABELA ---
 st.divider()
 st.subheader("Registrar Contato Realizado")
 
@@ -458,37 +472,81 @@ if not df_previa.empty:
         f"{row['CNPJ']} | {row['Empresa']} ({row['Telefone']})"
         for _, row in df_previa.iterrows()
     ]
-    with st.form("form_registrar_contato"):
-        c_lead, c_status = st.columns([2.5, 1.5])
-        with c_lead:
-            lead_escolhido = st.selectbox("Selecione o Lead da lista acima", options=opcoes_leads)
-        with c_status:
-            status_escolhido = st.selectbox(
-                "Resultado do Contato",
-                [
-                    "Contatado - Em Negociação",
-                    "Contatado - Retornar Depois",
-                    "Contatado - Sem Interesse",
-                    "Contatado - Número Inexistente",
-                    "Fechado / Cliente",
-                    "Remover Marcação (Pendente)"
-                ]
-            )
-        obs_texto = st.text_input("Observação (ex.: Nome de quem atendeu, retorno agendado, proposta enviada)")
-        btn_salvar = st.form_submit_button("Salvar Registro de Contato", use_container_width=True)
 
-        if btn_salvar and lead_escolhido:
-            cnpj_sel = lead_escolhido.split(" | ", 1)[0].strip()
-            empresa_sel = lead_escolhido.split(" | ", 1)[1].rsplit(" (", 1)[0].strip()
+    # Define o índice padrão do selectbox baseado no clique na tabela
+    indice_padrao = 0
+    cnpj_alvo = st.session_state.get("cnpj_selecionado_tabela")
+    if cnpj_alvo:
+        matches = df_previa.index[df_previa["CNPJ"] == cnpj_alvo].tolist()
+        if matches:
+            indice_padrao = int(matches[0])
+
+    # Sincroniza o widget selectbox quando a seleção na tabela muda
+    if st.session_state.get("ultimo_cnpj_sincronizado") != cnpj_alvo:
+        st.session_state["select_lead_form"] = opcoes_leads[indice_padrao]
+        st.session_state["ultimo_cnpj_sincronizado"] = cnpj_alvo
+
+    lead_escolhido = st.selectbox(
+        "Cliente selecionado (clique na tabela acima ou escolha na lista):",
+        options=opcoes_leads,
+        index=indice_padrao,
+        key="select_lead_form"
+    )
+
+    # Exibe cartão resumo do cliente selecionado (ideal para visualizar dados e ligar no celular)
+    cnpj_atual_form = lead_escolhido.split(" | ", 1)[0].strip()
+    linha_cliente = df_previa[df_previa["CNPJ"] == cnpj_atual_form].iloc[0]
+
+    # Busca se já existe histórico salvo para preencher status e observação anteriores
+    status_opcoes = [
+        "Contatado - Em Negociação",
+        "Contatado - Retornar Depois",
+        "Contatado - Sem Interesse",
+        "Contatado - Número Inexistente",
+        "Fechado / Cliente",
+        "Remover Marcação (Pendente)"
+    ]
+    idx_status_padrao = 0
+    obs_anterior = ""
+    reg_existente = df_contatos[df_contatos["cnpj"] == cnpj_atual_form]
+    if not reg_existente.empty:
+        st_salvo = reg_existente.iloc[0]["status"]
+        obs_anterior = reg_existente.iloc[0]["observacao"]
+        if st_salvo in status_opcoes:
+            idx_status_padrao = status_opcoes.index(st_salvo)
+
+    with st.container(border=True):
+        st.markdown(f"**🏢 {linha_cliente['Empresa']}** (`{linha_cliente['CNPJ']}`)")
+        c_info1, c_info2 = st.columns(2)
+        with c_info1:
+            st.markdown(f"👤 **Sócio:** {linha_cliente['Sócio-Administrador']}")
+            st.markdown(f"📞 **Telefone:** {linha_cliente['Telefone']}")
+        with c_info2:
+            st.markdown(f"🏷️ **Porte:** {linha_cliente['Porte / Regime']}")
+            st.markdown(f"📍 **Endereço:** {linha_cliente['Endereço Completo']}")
+
+    with st.form(key=f"form_contato_{cnpj_atual_form}"):
+        status_escolhido = st.selectbox(
+            "Resultado do Contato",
+            options=status_opcoes,
+            index=idx_status_padrao
+        )
+        obs_texto = st.text_input(
+            "Observação (ex.: Nome de quem atendeu, retorno agendado, proposta enviada)",
+            value=obs_anterior
+        )
+        btn_salvar = st.form_submit_button("💾 Salvar Registro de Contato", use_container_width=True)
+
+        if btn_salvar:
             with st.spinner("Salvando registro na nuvem..."):
                 salvar_contato(
-                    cnpj=cnpj_sel,
-                    empresa=empresa_sel,
+                    cnpj=cnpj_atual_form,
+                    empresa=linha_cliente["Empresa"],
                     status=status_escolhido,
                     observacao=obs_texto,
                     usuario=st.session_state["usuario_atual"]
                 )
-            st.success(f"Contato com **{empresa_sel}** salvo com sucesso!")
+            st.success(f"Contato com **{linha_cliente['Empresa']}** salvo com sucesso!")
             st.rerun()
 
 # --- EXPORTAÇÃO LEVE SOB DEMANDA ---
