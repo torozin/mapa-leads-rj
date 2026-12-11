@@ -11,6 +11,7 @@ import urllib.request
 import urllib.parse
 import duckdb
 import streamlit as st
+import streamlit.components.v1 as components
 import pandas as pd
 import folium
 from streamlit_folium import st_folium
@@ -203,6 +204,18 @@ if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 if "cnpj_selecionado_tabela" not in st.session_state:
     st.session_state["cnpj_selecionado_tabela"] = None
+if "gps_lat" not in st.session_state:
+    st.session_state["gps_lat"] = None
+if "gps_lon" not in st.session_state:
+    st.session_state["gps_lon"] = None
+
+# Captura coordenadas enviadas pelo botão GPS do navegador via query_params
+if "gps_lat" in st.query_params and "gps_lon" in st.query_params:
+    try:
+        st.session_state["gps_lat"] = round(float(st.query_params["gps_lat"]), 6)
+        st.session_state["gps_lon"] = round(float(st.query_params["gps_lon"]), 6)
+    except ValueError:
+        pass
 
 token_url = st.query_params.get("sessao", "")
 usuario_valido = validar_token_sessao(token_url)
@@ -432,7 +445,6 @@ SVG_PHONE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 2
 SVG_BRIEFCASE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>"""
 SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>"""
 
-# --- EXECUÇÃO ISOLADA DE CONSULTAS DUCKDB (EVITA ResourceInUseException) ---
 def query_df(sql: str, params=None) -> pd.DataFrame:
     with duckdb.connect(database=":memory:") as con_local:
         con_local.execute("SET memory_limit='450MB';")
@@ -564,14 +576,69 @@ with st.container(border=True):
             placeholder="Digite nome, sócio ou número de CNPJ..."
         ).strip()
 
-    col_chk1, col_ord, _ = st.columns([1.6, 1.6, 2.8])
+    col_chk1, col_chk2, col_raio, col_ord = st.columns([1.5, 1.6, 1.4, 1.5])
     with col_chk1:
-        somente_celular = st.checkbox("Somente Celular / WhatsApp (9 dígitos)", value=False)
+        somente_celular = st.checkbox("Somente Celular / WhatsApp", value=False)
+    with col_chk2:
+        somente_com_socio = st.checkbox("Somente com Sócio Identificado", value=False)
+    with col_raio:
+        raio_km_label = st.selectbox(
+            "Perto de Mim (Raio)",
+            ["Desativado", "0.5 km (500m)", "1 km", "2 km", "5 km", "10 km"]
+        )
     with col_ord:
         ordenacao_escolhida = st.selectbox(
             "Ordenar lista por",
-            ["Endereço / Rua (A-Z)", "Mais Recentes Primeiro", "Empresa (A-Z)"]
+            ["Maior Score (Potencial)", "Endereço / Rua (A-Z)", "Mais Recentes Primeiro", "Mais Próximos (GPS)"]
         )
+
+    # Painel de Localização GPS quando o filtro "Perto de Mim" está ativo
+    raio_km_valor = None
+    if raio_km_label != "Desativado":
+        raio_km_valor = float(raio_km_label.split(" ")[0])
+        c_gps1, c_gps2, c_gps3 = st.columns([1.5, 1.2, 1.2])
+        with c_gps1:
+            st.caption("Clique abaixo para capturar o GPS do seu celular/navegador ou informe as coordenadas:")
+            components.html("""
+                <button onclick="capturarGPS()" style="
+                    background-color:#0F62FE; color:white; border:none; padding:8px 14px;
+                    border-radius:6px; font-weight:600; font-size:13px; cursor:pointer; width:100%;
+                ">📍 Usar Minha Localização Atual (GPS)</button>
+                <script>
+                function capturarGPS() {
+                    if (!navigator.geolocation) {
+                        alert("Seu navegador não suporta geolocalização.");
+                        return;
+                    }
+                    navigator.geolocation.getCurrentPosition(
+                        function(pos) {
+                            const url = new URL(window.parent.location.href);
+                            url.searchParams.set("gps_lat", pos.coords.latitude.toFixed(6));
+                            url.searchParams.set("gps_lon", pos.coords.longitude.toFixed(6));
+                            window.parent.location.href = url.toString();
+                        },
+                        function(err) {
+                            alert("Permita o acesso à localização no navegador para buscar empresas perto de você.");
+                        },
+                        { enableHighAccuracy: true, timeout: 10000 }
+                    );
+                }
+                </script>
+            """, height=44)
+        with c_gps2:
+            lat_ref_padrao = (
+                st.session_state["gps_lat"]
+                if st.session_state["gps_lat"] is not None
+                else (CENTROIDES_BAIRROS_RJ.get(bairro_selecionado, (-22.9197, -43.6852))[0])
+            )
+            lat_usuario_input = st.number_input("Latitude de Referência", value=float(lat_ref_padrao), format="%.6f")
+        with c_gps3:
+            lon_ref_padrao = (
+                st.session_state["gps_lon"]
+                if st.session_state["gps_lon"] is not None
+                else (CENTROIDES_BAIRROS_RJ.get(bairro_selecionado, (-22.9197, -43.6852))[1])
+            )
+            lon_usuario_input = st.number_input("Longitude de Referência", value=float(lon_ref_padrao), format="%.6f")
 
     with st.expander("Filtros Avançados (Porte, Natureza, Idade, Capital e CNAE)", expanded=False):
         col3, col4 = st.columns(2)
@@ -607,7 +674,7 @@ chave_filtro_atual = (
     cidade_selecionada, bairro_selecionado, classificacao_selecionada,
     natureza_selecionada, idade_selecionada, capital_selecionado,
     atividade_selecionada, filtro_contato, busca_logradouro, busca_texto,
-    filtro_abertura, somente_celular, ordenacao_escolhida
+    filtro_abertura, somente_celular, somente_com_socio, raio_km_label, ordenacao_escolhida
 )
 if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
     st.session_state["ponto_clicado"] = None
@@ -617,7 +684,7 @@ if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
 condicoes = ["cidade = ?"]
 params = [cidade_selecionada]
 
-if bairro_selecionado != "Todos":
+if bairro_selecionado != "Todos" and raio_km_valor is None:
     condicoes.append("bairro = ?")
     params.append(bairro_selecionado)
 if busca_logradouro:
@@ -643,7 +710,6 @@ if atividade_selecionada != "Todas":
     condicoes.append("atividade_principal = ?")
     params.append(atividade_selecionada)
 
-# Filtro de empresas recém-abertas via data_abertura (DD/MM/YYYY)
 if filtro_abertura != "Todas as Datas":
     mapa_dias_abertura = {
         "Últimos 30 dias": "CURRENT_DATE - INTERVAL 30 DAY",
@@ -655,17 +721,11 @@ if filtro_abertura != "Todas as Datas":
     limite_dt_sql = mapa_dias_abertura[filtro_abertura]
     condicoes.append(f"TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= {limite_dt_sql}")
 
-# Filtro somente celular (9 dígitos começando com 9 após DDD)
 if somente_celular:
     condicoes.append("REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$')")
 
-# Define cláusula ORDER BY
-if ordenacao_escolhida == "Mais Recentes Primeiro":
-    clausula_order = "TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') DESC NULLS LAST, nome_exibicao"
-elif ordenacao_escolhida == "Empresa (A-Z)":
-    clausula_order = "nome_exibicao"
-else:
-    clausula_order = "endereco, nome_exibicao"
+if somente_com_socio:
+    condicoes.append("socio_administrador IS NOT NULL AND TRIM(socio_administrador) != '' AND LOWER(socio_administrador) NOT LIKE '%não%'")
 
 cnpjs_contatados_lista = df_contatos["cnpj"].dropna().unique().tolist()
 hoje_date = date.today()
@@ -702,29 +762,51 @@ elif filtro_contato == "Retornos Pendentes (Hoje/Atrasados)":
     else:
         condicoes.append("1 = 0")
 
+# Expressão SQL de Distância Haversine (em km) quando o filtro de raio está ativo
+if raio_km_valor is not None:
+    expr_distancia_km = f"""
+        (6371.0 * ACOS(LEAST(1.0, GREATEST(-1.0,
+            COS(RADIANS({lat_usuario_input})) * COS(RADIANS(latitude)) *
+            COS(RADIANS(longitude) - RADIANS({lon_usuario_input})) +
+            SIN(RADIANS({lat_usuario_input})) * SIN(RADIANS(latitude))
+        ))))
+    """
+    condicoes.append(f"latitude IS NOT NULL AND longitude IS NOT NULL AND {expr_distancia_km} <= {raio_km_valor}")
+else:
+    expr_distancia_km = "NULL"
+
+# Expressão SQL de Score de Aderência (0 a 100 pts)
+expr_score_sql = """
+    (
+        CASE WHEN REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') THEN 35 ELSE 0 END +
+        CASE
+            WHEN TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 90 DAY THEN 25
+            WHEN TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 365 DAY THEN 15
+            ELSE 5
+        END +
+        CASE
+            WHEN classificacao ILIKE '%EPP%' OR classificacao ILIKE '%Pequeno Porte%' THEN 25
+            WHEN classificacao ILIKE '%ME%' OR classificacao ILIKE '%Microempresa%' THEN 20
+            WHEN classificacao ILIKE '%MEI%' THEN 10
+            ELSE 15
+        END +
+        CASE WHEN socio_administrador IS NOT NULL AND TRIM(socio_administrador) != '' AND LOWER(socio_administrador) NOT LIKE '%não%' THEN 15 ELSE 0 END
+    )
+"""
+
+if ordenacao_escolhida == "Mais Recentes Primeiro":
+    clausula_order = "TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') DESC NULLS LAST, nome_exibicao"
+elif ordenacao_escolhida == "Mais Próximos (GPS)" and raio_km_valor is not None:
+    clausula_order = "distancia_km ASC NULLS LAST, score_pts DESC"
+elif ordenacao_escolhida == "Endereço / Rua (A-Z)":
+    clausula_order = "endereco, nome_exibicao"
+else:
+    clausula_order = "score_pts DESC, nome_exibicao"
+
 clausula_where = " AND ".join(condicoes)
 filtro_geo_rj = "latitude BETWEEN -23.5 AND -20.7 AND longitude BETWEEN -45.0 AND -40.9"
-
-centro_bairro_fallback = CENTROIDES_BAIRROS_RJ.get(bairro_selecionado)
-if cidade_selecionada == "RIO DE JANEIRO" and bairro_selecionado != "Todos" and bairro_selecionado != "CENTRO" and centro_bairro_fallback:
-    lat_fb, lon_fb = centro_bairro_fallback
-    expr_lat = f"""
-        CASE
-            WHEN ABS(latitude - (-22.9068)) < 0.015 AND ABS(longitude - (-43.1729)) < 0.015
-            THEN {lat_fb} + ((CAST(HASH(SUBSTR(endereco, 1, 25)) % 1000 AS INTEGER) - 500) * 0.000025)
-            ELSE ROUND(latitude, 5)
-        END
-    """
-    expr_lon = f"""
-        CASE
-            WHEN ABS(latitude - (-22.9068)) < 0.015 AND ABS(longitude - (-43.1729)) < 0.015
-            THEN {lon_fb} + ((CAST(HASH(SUBSTR(endereco, 1, 25) || 'y') % 1000 AS INTEGER) - 500) * 0.000025)
-            ELSE ROUND(longitude, 5)
-        END
-    """
-else:
-    expr_lat = "ROUND(latitude, 5)"
-    expr_lon = "ROUND(longitude, 5)"
+expr_lat = "ROUND(latitude, 5)"
+expr_lon = "ROUND(longitude, 5)"
 
 total_filtrado = query_scalar(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {clausula_where}", params)
 
@@ -762,16 +844,31 @@ with aba_mapa:
 
     st.caption(f"Exibindo **{len(pontos_unicos):,}** locais distintos. Clique em um marcador no mapa para filtrar os CNPJs daquele local na aba Lista & Atendimento.".replace(",", "."))
 
-    if not pontos_unicos.empty:
+    if raio_km_valor is not None:
+        lat_centro, lon_centro, zoom_inicial = lat_usuario_input, lon_usuario_input, 15
+    elif not pontos_unicos.empty:
         lat_centro = float(pontos_unicos['lat_grp'].median())
         lon_centro = float(pontos_unicos['lon_grp'].median())
         zoom_inicial = 15 if busca_logradouro else (14 if bairro_selecionado != "Todos" else 11)
-    elif centro_bairro_fallback:
-        lat_centro, lon_centro, zoom_inicial = centro_bairro_fallback[0], centro_bairro_fallback[1], 14
     else:
         lat_centro, lon_centro, zoom_inicial = -22.9068, -43.1729, 10
 
     mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="OpenStreetMap")
+
+    # Se filtro por raio estiver ativo, desenha o círculo de alcance e o marcador da posição atual
+    if raio_km_valor is not None:
+        folium.Marker(
+            location=[lat_usuario_input, lon_usuario_input],
+            tooltip="Sua posição de referência",
+            icon=folium.Icon(color="green", icon="user", prefix="fa")
+        ).add_to(mapa)
+        folium.Circle(
+            location=[lat_usuario_input, lon_usuario_input],
+            radius=raio_km_valor * 1000,
+            color="#0F62FE",
+            fill=True,
+            fill_opacity=0.08
+        ).add_to(mapa)
 
     for _, row in pontos_unicos.iterrows():
         qtd = int(row['qtd_empresas'])
@@ -835,6 +932,8 @@ with aba_operacao:
         SELECT
             cnpj AS "CNPJ",
             nome_exibicao AS "Empresa",
+            {expr_score_sql} AS score_pts,
+            {expr_distancia_km} AS distancia_km,
             socio_administrador AS "Sócio-Administrador",
             telefone_contato AS "Telefone",
             endereco AS "Endereço Completo",
@@ -872,12 +971,18 @@ with aba_operacao:
             mapa_retorno[c_row["cnpj"]] = ret_bruta[:6] + ret_bruta[8:10] if len(ret_bruta) == 10 else "-"
             mapa_obs[c_row["cnpj"]] = c_row["observacao"]
 
-        df_previa.insert(2, "Status", df_previa["CNPJ"].map(mapa_status).fillna("Pendente"))
-        df_previa.insert(3, "Contato", df_previa["CNPJ"].map(mapa_data).fillna("-"))
-        df_previa.insert(4, "Retorno", df_previa["CNPJ"].map(mapa_retorno).fillna("-"))
-        df_previa.insert(5, "Obs.", df_previa["CNPJ"].map(mapa_obs).fillna(""))
+        df_previa.insert(2, "Score", df_previa["score_pts"].apply(lambda x: f"{int(x)} pts"))
+        df_previa.insert(3, "Status", df_previa["CNPJ"].map(mapa_status).fillna("Pendente"))
+        df_previa.insert(4, "Contato", df_previa["CNPJ"].map(mapa_data).fillna("-"))
+        df_previa.insert(5, "Retorno", df_previa["CNPJ"].map(mapa_retorno).fillna("-"))
+        df_previa.insert(6, "Obs.", df_previa["CNPJ"].map(mapa_obs).fillna(""))
+
+        if raio_km_valor is not None:
+            df_previa.insert(7, "Dist.", df_previa["distancia_km"].apply(lambda d: f"{d:.2f} km".replace(".", ",") if pd.notna(d) else "-"))
+
+        df_previa.drop(columns=["score_pts", "distancia_km"], inplace=True)
         col_cnpj = df_previa.pop("CNPJ")
-        df_previa.insert(8, "CNPJ", col_cnpj)
+        df_previa.insert(len(df_previa.columns) - 2, "CNPJ", col_cnpj)
 
     col_tabela, col_atendimento = st.columns([1.45, 1])
 
@@ -895,10 +1000,12 @@ with aba_operacao:
             key="tabela_leads",
             column_config={
                 "Empresa": st.column_config.TextColumn("Empresa", width="medium"),
+                "Score": st.column_config.TextColumn("Score", width="small"),
                 "Status": st.column_config.TextColumn("Status", width="small"),
                 "Contato": st.column_config.TextColumn("Contato", width="small"),
                 "Retorno": st.column_config.TextColumn("Retorno", width="small"),
                 "Obs.": st.column_config.TextColumn("Obs.", width="small"),
+                "Dist.": st.column_config.TextColumn("Dist.", width="small"),
                 "Sócio-Administrador": st.column_config.TextColumn("Sócio", width="medium"),
                 "Telefone": st.column_config.TextColumn("Telefone", width="small"),
                 "Endereço Completo": st.column_config.TextColumn("Endereço", width="large"),
@@ -971,7 +1078,6 @@ with aba_operacao:
                     except ValueError:
                         retorno_anterior_date = None
 
-            # Cartão corporativo com ícones SVG oficiais para WhatsApp e Google Maps
             with st.container(border=True):
                 link_wpp = montar_link_whatsapp(
                     linha_cliente["Telefone"],
@@ -1002,7 +1108,7 @@ with aba_operacao:
                         <span>{linha_cliente['Empresa']}</span>
                     </div>
                     <div style="font-size: 12px; color: #64748B; margin-bottom: 10px; padding-left: 24px;">
-                        CNPJ: <b>{linha_cliente['CNPJ']}</b> &nbsp;|&nbsp; Abertura: <b>{linha_cliente['Abertura']}</b><br>
+                        CNPJ: <b>{linha_cliente['CNPJ']}</b> &nbsp;|&nbsp; Abertura: <b>{linha_cliente['Abertura']}</b> &nbsp;|&nbsp; Score: <b>{linha_cliente['Score']}</b><br>
                         {info_ultimo_contato}
                     </div>
                     <div class="lead-info-row">
@@ -1029,7 +1135,7 @@ with aba_operacao:
                 """
                 st.markdown(cartao_html, unsafe_allow_html=True)
 
-            # --- RADAR DE GRUPO ECONÔMICO / OUTRAS EMPRESAS DO MESMO SÓCIO OU RAIZ CNPJ ---
+            # --- RADAR DE SÓCIO-ADMINISTRADOR / GRUPO ECONÔMICO ---
             socio_limpo = str(linha_cliente["Sócio-Administrador"]).replace(".", "").strip()
             raiz_cnpj = str(cnpj_atual_form).split("/")[0].strip()
 
@@ -1060,6 +1166,12 @@ with aba_operacao:
                     with st.expander(f"Grupo Econômico / Sócio: +{len(df_grupo)} empresa(s) no RJ", expanded=False):
                         st.caption("Outras empresas ativas vinculadas ao mesmo sócio-administrador ou raiz de CNPJ:")
                         st.dataframe(df_grupo, use_container_width=True, hide_index=True)
+                        opcoes_grupo = [f"{r['CNPJ']} | {r['Empresa']}" for _, r in df_grupo.iterrows()]
+                        emp_grupo_sel = st.selectbox("Selecionar empresa do grupo:", options=opcoes_grupo, key=f"sel_grp_{cnpj_atual_form}")
+                        if st.button("Abrir esta empresa no atendimento", key=f"btn_grp_{cnpj_atual_form}", use_container_width=True):
+                            cnpj_novo_grp = emp_grupo_sel.split(" | ", 1)[0].strip()
+                            st.session_state["cnpj_selecionado_tabela"] = cnpj_novo_grp
+                            st.rerun()
 
             with st.form(key=f"form_contato_{cnpj_atual_form}"):
                 status_escolhido = st.selectbox(
@@ -1160,7 +1272,8 @@ with aba_relatorios:
             if st.button(f"Preparar CSV ({total_tabela:,} linhas)".replace(",", "."), icon=":material/table_view:", use_container_width=True):
                 df_exp = query_df(f"""
                     SELECT
-                        cnpj AS "CNPJ", nome_exibicao AS "Empresa", socio_administrador AS "Sócio-Administrador",
+                        cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
+                        socio_administrador AS "Sócio-Administrador",
                         telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
                         classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
                         data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
@@ -1190,7 +1303,8 @@ with aba_relatorios:
                 if st.button(f"Preparar Excel ({total_tabela:,} linhas)".replace(",", "."), icon=":material/description:", use_container_width=True):
                     df_exp = query_df(f"""
                         SELECT
-                            cnpj AS "CNPJ", nome_exibicao AS "Empresa", socio_administrador AS "Sócio-Administrador",
+                            cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
+                            socio_administrador AS "Sócio-Administrador",
                             telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
                             classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
                             data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
