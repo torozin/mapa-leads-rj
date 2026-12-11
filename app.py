@@ -203,8 +203,6 @@ if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 if "cnpj_selecionado_tabela" not in st.session_state:
     st.session_state["cnpj_selecionado_tabela"] = None
-if "filtro_socio_ativo" not in st.session_state:
-    st.session_state["filtro_socio_ativo"] = ""
 
 token_url = st.query_params.get("sessao", "")
 usuario_valido = validar_token_sessao(token_url)
@@ -434,14 +432,22 @@ SVG_PHONE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 2
 SVG_BRIEFCASE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>"""
 SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>"""
 
-@st.cache_resource
-def get_conexao():
-    con = duckdb.connect(database=":memory:")
-    con.execute("SET memory_limit='450MB';")
-    con.execute("SET threads=2;")
-    return con
+# --- EXECUÇÃO ISOLADA DE CONSULTAS DUCKDB (EVITA ResourceInUseException) ---
+def query_df(sql: str, params=None) -> pd.DataFrame:
+    with duckdb.connect(database=":memory:") as con_local:
+        con_local.execute("SET memory_limit='450MB';")
+        con_local.execute("SET threads=2;")
+        if params:
+            return con_local.execute(sql, params).df()
+        return con_local.execute(sql).df()
 
-con = get_conexao()
+def query_scalar(sql: str, params=None):
+    with duckdb.connect(database=":memory:") as con_local:
+        con_local.execute("SET memory_limit='450MB';")
+        con_local.execute("SET threads=2;")
+        if params:
+            return con_local.execute(sql, params).fetchone()[0]
+        return con_local.execute(sql).fetchone()[0]
 
 CENTROIDES_BAIRROS_RJ = {
     "SANTA CRUZ": (-22.9197, -43.6852),
@@ -475,13 +481,13 @@ CENTROIDES_BAIRROS_RJ = {
 
 @st.cache_data(ttl=3600)
 def listar_municipios():
-    df_mun = con.execute(f"""
+    df_mun = query_df(f"""
         SELECT cidade, COUNT(*) AS qtd
         FROM '{ARQUIVO_PARQUET}'
         WHERE cidade IS NOT NULL
         GROUP BY cidade
         ORDER BY qtd DESC
-    """).df()
+    """)
     lista = list(zip(df_mun['cidade'], df_mun['qtd']))
     rj = [item for item in lista if item[0] == "RIO DE JANEIRO"]
     outros = [item for item in lista if item[0] != "RIO DE JANEIRO"]
@@ -489,25 +495,25 @@ def listar_municipios():
 
 @st.cache_data(ttl=3600)
 def listar_bairros(cidade):
-    df_b = con.execute(f"""
+    df_b = query_df(f"""
         SELECT bairro, COUNT(*) AS qtd
         FROM '{ARQUIVO_PARQUET}'
         WHERE cidade = ? AND bairro IS NOT NULL
         GROUP BY bairro
         ORDER BY qtd DESC
-    """, [cidade]).df()
+    """, [cidade])
     return list(zip(df_b['bairro'], df_b['qtd']))
 
 @st.cache_data(ttl=3600)
 def listar_opcoes_distintas(coluna, cidade, bairro):
     where_bairro = "AND bairro = ?" if bairro != "Todos" else ""
     params = [cidade, bairro] if bairro != "Todos" else [cidade]
-    df_op = con.execute(f"""
+    df_op = query_df(f"""
         SELECT DISTINCT {coluna} AS val
         FROM '{ARQUIVO_PARQUET}'
         WHERE cidade = ? {where_bairro} AND {coluna} IS NOT NULL
         ORDER BY 1
-    """, params).df()
+    """, params)
     return df_op['val'].tolist()
 
 # --- BARRA DE FILTROS COMPACTA (PC E CELULAR) ---
@@ -712,537 +718,4 @@ if cidade_selecionada == "RIO DE JANEIRO" and bairro_selecionado != "Todos" and 
     expr_lon = f"""
         CASE
             WHEN ABS(latitude - (-22.9068)) < 0.015 AND ABS(longitude - (-43.1729)) < 0.015
-            THEN {lon_fb} + ((CAST(HASH(SUBSTR(endereco, 1, 25) || 'y') % 1000 AS INTEGER) - 500) * 0.000025)
-            ELSE ROUND(longitude, 5)
-        END
-    """
-else:
-    expr_lat = "ROUND(latitude, 5)"
-    expr_lon = "ROUND(longitude, 5)"
-
-total_filtrado = con.execute(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {clausula_where}", params).fetchone()[0]
-
-m1, m2, m3, m4 = st.columns(4)
-m1.metric("Empresas Filtradas", f"{total_filtrado:,}".replace(",", "."))
-m2.metric("Total Já Contatados", f"{len(df_contatos):,}".replace(",", "."))
-m3.metric("Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
-m4.metric("Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()):,}".replace(",", "."))
-
-# --- NAVEGAÇÃO EM ABAS COM DESTAQUE VISUAL E ÍCONES MATERIAL ---
-aba_operacao, aba_mapa, aba_whatsapp, aba_relatorios = st.tabs([
-    ":material/list_alt: Lista & Atendimento",
-    ":material/map: Mapa Geográfico",
-    ":material/chat: Mensagem WhatsApp",
-    ":material/analytics: Exportação & Desempenho"
-])
-
-# ==============================================================================
-# ABA 2: MAPA GEOGRÁFICO
-# ==============================================================================
-with aba_mapa:
-    LIMITE_PONTOS_MAPA = 500
-    pontos_unicos = con.execute(f"""
-        SELECT
-            {expr_lat} AS lat_grp,
-            {expr_lon} AS lon_grp,
-            COUNT(*) AS qtd_empresas,
-            MIN(nome_exibicao) AS exemplo_empresa
-        FROM '{ARQUIVO_PARQUET}'
-        WHERE {clausula_where} AND {filtro_geo_rj}
-        GROUP BY lat_grp, lon_grp
-        ORDER BY qtd_empresas DESC
-        LIMIT {LIMITE_PONTOS_MAPA}
-    """, params).df()
-
-    st.caption(f"Exibindo **{len(pontos_unicos):,}** locais distintos. Clique em um marcador no mapa para filtrar os CNPJs daquele local na aba Lista & Atendimento.".replace(",", "."))
-
-    if not pontos_unicos.empty:
-        lat_centro = float(pontos_unicos['lat_grp'].median())
-        lon_centro = float(pontos_unicos['lon_grp'].median())
-        zoom_inicial = 15 if busca_logradouro else (14 if bairro_selecionado != "Todos" else 11)
-    elif centro_bairro_fallback:
-        lat_centro, lon_centro, zoom_inicial = centro_bairro_fallback[0], centro_bairro_fallback[1], 14
-    else:
-        lat_centro, lon_centro, zoom_inicial = -22.9068, -43.1729, 10
-
-    mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="OpenStreetMap")
-
-    for _, row in pontos_unicos.iterrows():
-        qtd = int(row['qtd_empresas'])
-        raio = 7 if qtd == 1 else (9 if qtd <= 5 else (11 if qtd <= 20 else 14))
-        cor = "#0F62FE" if qtd == 1 else "#d9534f"
-        texto_tooltip = (
-            f"1 empresa: {row['exemplo_empresa']} (Clique para filtrar)"
-            if qtd == 1 else
-            f"{qtd} empresas neste ponto (Ex: {row['exemplo_empresa']}) — Clique para filtrar"
-        )
-        folium.CircleMarker(
-            location=[row['lat_grp'], row['lon_grp']],
-            radius=raio,
-            color="#161616",
-            weight=1.2,
-            fill=True,
-            fill_color=cor,
-            fill_opacity=0.85,
-            tooltip=texto_tooltip
-        ).add_to(mapa)
-
-    retorno_mapa = st_folium(
-        mapa,
-        use_container_width=True,
-        height=520,
-        returned_objects=["last_object_clicked"]
-    )
-
-    if retorno_mapa and retorno_mapa.get("last_object_clicked"):
-        clicado = retorno_mapa["last_object_clicked"]
-        novo_ponto = (round(clicado["lat"], 5), round(clicado["lng"], 5))
-        if st.session_state["ponto_clicado"] != novo_ponto:
-            st.session_state["ponto_clicado"] = novo_ponto
-            st.session_state["cnpj_selecionado_tabela"] = None
-            st.rerun()
-
-# ==============================================================================
-# ABA 1: LISTA DE LEADS & ATENDIMENTO LADO A LADO
-# ==============================================================================
-with aba_operacao:
-    ponto_ativo = st.session_state["ponto_clicado"]
-
-    if ponto_ativo:
-        lat_c, lon_c = ponto_ativo
-        col_aviso, col_limpar = st.columns([4, 1.2])
-        with col_aviso:
-            st.info(f"Lista filtrada pelo ponto selecionado no mapa (Lat: {lat_c}, Lon: {lon_c})")
-        with col_limpar:
-            if st.button("Limpar filtro do mapa", icon=":material/filter_alt_off:", use_container_width=True):
-                st.session_state["ponto_clicado"] = None
-                st.session_state["cnpj_selecionado_tabela"] = None
-                st.rerun()
-
-        clausula_tabela = f"{clausula_where} AND ABS(({expr_lat}) - {lat_c}) < 0.00015 AND ABS(({expr_lon}) - {lon_c}) < 0.00015"
-    else:
-        clausula_tabela = clausula_where
-
-    total_tabela = con.execute(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}", params).fetchone()[0]
-
-    df_previa = con.execute(f"""
-        SELECT
-            cnpj AS "CNPJ",
-            nome_exibicao AS "Empresa",
-            socio_administrador AS "Sócio-Administrador",
-            telefone_contato AS "Telefone",
-            endereco AS "Endereço Completo",
-            data_abertura AS "Abertura",
-            atividade_principal AS "Atividade Principal",
-            classificacao AS "Porte / Regime",
-            natureza_juridica AS "Natureza Jurídica",
-            capital_social AS "Capital Social",
-            bairro AS "Bairro",
-            cidade AS "Município"
-        FROM '{ARQUIVO_PARQUET}'
-        WHERE {clausula_tabela}
-        ORDER BY {clausula_order}
-        LIMIT 1000
-    """, params).df()
-
-    if not df_previa.empty:
-        nomes_curtos_status = {
-            "Contatado - Em Negociação": "Negociação",
-            "Contatado - Retornar Depois": "Retornar",
-            "Contatado - Sem Interesse": "Sem Interesse",
-            "Contatado - Número Inexistente": "Núm. Inválido",
-            "Fechado / Cliente": "Fechado",
-        }
-        mapa_status = {}
-        mapa_data = {}
-        mapa_retorno = {}
-        mapa_obs = {}
-        for _, c_row in df_contatos.iterrows():
-            st_curto = nomes_curtos_status.get(c_row["status"], c_row["status"])
-            mapa_status[c_row["cnpj"]] = st_curto
-            dt_bruta = str(c_row["data_contato"]).split(" ")[0]
-            mapa_data[c_row["cnpj"]] = dt_bruta[:6] + dt_bruta[8:10] if len(dt_bruta) == 10 else dt_bruta
-            ret_bruta = str(c_row["data_retorno"]).strip()
-            mapa_retorno[c_row["cnpj"]] = ret_bruta[:6] + ret_bruta[8:10] if len(ret_bruta) == 10 else "-"
-            mapa_obs[c_row["cnpj"]] = c_row["observacao"]
-
-        df_previa.insert(2, "Status", df_previa["CNPJ"].map(mapa_status).fillna("Pendente"))
-        df_previa.insert(3, "Contato", df_previa["CNPJ"].map(mapa_data).fillna("-"))
-        df_previa.insert(4, "Retorno", df_previa["CNPJ"].map(mapa_retorno).fillna("-"))
-        df_previa.insert(5, "Obs.", df_previa["CNPJ"].map(mapa_obs).fillna(""))
-        col_cnpj = df_previa.pop("CNPJ")
-        df_previa.insert(8, "CNPJ", col_cnpj)
-
-    col_tabela, col_atendimento = st.columns([1.45, 1])
-
-    with col_tabela:
-        st.subheader(f"Leads ({total_tabela:,})".replace(",", "."))
-        st.caption("Selecione a caixa à esquerda de uma linha para abrir o atendimento ao lado.")
-
-        evento_tabela = st.dataframe(
-            df_previa,
-            use_container_width=True,
-            height=420,
-            hide_index=True,
-            on_select="rerun",
-            selection_mode="single-row",
-            key="tabela_leads",
-            column_config={
-                "Empresa": st.column_config.TextColumn("Empresa", width="medium"),
-                "Status": st.column_config.TextColumn("Status", width="small"),
-                "Contato": st.column_config.TextColumn("Contato", width="small"),
-                "Retorno": st.column_config.TextColumn("Retorno", width="small"),
-                "Obs.": st.column_config.TextColumn("Obs.", width="small"),
-                "Sócio-Administrador": st.column_config.TextColumn("Sócio", width="medium"),
-                "Telefone": st.column_config.TextColumn("Telefone", width="small"),
-                "Endereço Completo": st.column_config.TextColumn("Endereço", width="large"),
-                "Abertura": st.column_config.TextColumn("Abertura", width="small"),
-            }
-        )
-
-        linhas_selecionadas = evento_tabela.selection.rows if evento_tabela and hasattr(evento_tabela, "selection") else []
-        if linhas_selecionadas and not df_previa.empty:
-            idx_sel = linhas_selecionadas[0]
-            if idx_sel < len(df_previa):
-                st.session_state["cnpj_selecionado_tabela"] = df_previa.iloc[idx_sel]["CNPJ"]
-
-    with col_atendimento:
-        st.subheader("Atendimento & Registro")
-
-        if not df_previa.empty:
-            opcoes_leads = [
-                f"{row['CNPJ']} | {row['Empresa']} ({row['Telefone']})"
-                for _, row in df_previa.iterrows()
-            ]
-
-            indice_padrao = 0
-            cnpj_alvo = st.session_state.get("cnpj_selecionado_tabela")
-            if cnpj_alvo:
-                matches = df_previa.index[df_previa["CNPJ"] == cnpj_alvo].tolist()
-                if matches:
-                    indice_padrao = int(matches[0])
-
-            if st.session_state.get("ultimo_cnpj_sincronizado") != cnpj_alvo:
-                st.session_state["select_lead_form"] = opcoes_leads[indice_padrao]
-                st.session_state["ultimo_cnpj_sincronizado"] = cnpj_alvo
-
-            lead_escolhido = st.selectbox(
-                "Lead ativo:",
-                options=opcoes_leads,
-                index=indice_padrao,
-                key="select_lead_form"
-            )
-
-            cnpj_atual_form = lead_escolhido.split(" | ", 1)[0].strip()
-            linha_cliente = df_previa[df_previa["CNPJ"] == cnpj_atual_form].iloc[0]
-
-            status_opcoes = [
-                "Contatado - Em Negociação",
-                "Contatado - Retornar Depois",
-                "Contatado - Sem Interesse",
-                "Contatado - Número Inexistente",
-                "Fechado / Cliente",
-                "Remover Marcação (Pendente)"
-            ]
-            idx_status_padrao = 0
-            obs_anterior = ""
-            retorno_anterior_date = None
-            info_ultimo_contato = "Nenhum contato registrado ainda."
-
-            reg_existente = df_contatos[df_contatos["cnpj"] == cnpj_atual_form]
-            if not reg_existente.empty:
-                st_salvo = reg_existente.iloc[0]["status"]
-                obs_anterior = reg_existente.iloc[0]["observacao"]
-                dt_salva = reg_existente.iloc[0]["data_contato"]
-                usr_salvo = reg_existente.iloc[0]["usuario"]
-                ret_salvo = reg_existente.iloc[0]["data_retorno"]
-                info_ultimo_contato = f"Último contato: {dt_salva} por {usr_salvo}"
-                if st_salvo in status_opcoes:
-                    idx_status_padrao = status_opcoes.index(st_salvo)
-                if ret_salvo:
-                    try:
-                        retorno_anterior_date = datetime.strptime(ret_salvo, "%d/%m/%Y").date()
-                    except ValueError:
-                        retorno_anterior_date = None
-
-            # Cartão corporativo com ícones SVG oficiais para WhatsApp e Google Maps
-            with st.container(border=True):
-                link_wpp = montar_link_whatsapp(
-                    linha_cliente["Telefone"],
-                    linha_cliente["Empresa"],
-                    linha_cliente["Sócio-Administrador"],
-                    linha_cliente["Bairro"],
-                    linha_cliente["Município"]
-                )
-                link_maps = montar_link_maps(
-                    linha_cliente["Endereço Completo"],
-                    linha_cliente["Bairro"],
-                    linha_cliente["Município"]
-                )
-
-                botao_wpp_html = (
-                    f'<a href="{link_wpp}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>WhatsApp</span></a>'
-                    if link_wpp else
-                    f'<div class="btn-acao-wpp-disabled">{SVG_WHATSAPP}<span>Sem WhatsApp</span></div>'
-                )
-                botao_maps_html = (
-                    f'<a href="{link_maps}" target="_blank" rel="noopener noreferrer" class="btn-acao-maps">{SVG_MAPS}<span>Google Maps</span></a>'
-                )
-
-                cartao_html = f"""
-                <div style="font-family: sans-serif;">
-                    <div class="lead-info-row" style="font-size: 16px; font-weight: 700; color: #0F172A; margin-bottom: 2px;">
-                        {SVG_EMPRESA}
-                        <span>{linha_cliente['Empresa']}</span>
-                    </div>
-                    <div style="font-size: 12px; color: #64748B; margin-bottom: 10px; padding-left: 24px;">
-                        CNPJ: <b>{linha_cliente['CNPJ']}</b> &nbsp;|&nbsp; Abertura: <b>{linha_cliente['Abertura']}</b><br>
-                        {info_ultimo_contato}
-                    </div>
-                    <div class="lead-info-row">
-                        {SVG_USER}
-                        <span><b>Sócio:</b> {linha_cliente['Sócio-Administrador']}</span>
-                    </div>
-                    <div class="lead-info-row">
-                        {SVG_PHONE}
-                        <span><b>Telefone:</b> {linha_cliente['Telefone']}</span>
-                    </div>
-                    <div class="lead-info-row">
-                        {SVG_BRIEFCASE}
-                        <span><b>Atividade:</b> {linha_cliente['Atividade Principal']}</span>
-                    </div>
-                    <div class="lead-info-row">
-                        {SVG_PIN}
-                        <span><b>Endereço:</b> {linha_cliente['Endereço Completo']}</span>
-                    </div>
-                    <div class="acoes-grid">
-                        {botao_wpp_html}
-                        {botao_maps_html}
-                    </div>
-                </div>
-                """
-                st.markdown(cartao_html, unsafe_allow_html=True)
-
-            # --- RADAR DE GRUPO ECONÔMICO / OUTRAS EMPRESAS DO MESMO SÓCIO OU RAIZ CNPJ ---
-            socio_limpo = str(linha_cliente["Sócio-Administrador"]).replace(".", "").strip()
-            raiz_cnpj = str(cnpj_atual_form).split("/")[0].strip()
-
-            cond_grupo = []
-            params_grupo = [cnpj_atual_form]
-            if len(raiz_cnpj) >= 8:
-                cond_grupo.append("SPLIT_PART(cnpj, '/', 1) = ?")
-                params_grupo.append(raiz_cnpj)
-            if socio_limpo and "não" not in socio_limpo.lower() and len(socio_limpo) >= 5:
-                cond_grupo.append("REPLACE(socio_administrador, '.', '') = ?")
-                params_grupo.append(socio_limpo)
-
-            if cond_grupo:
-                df_grupo = con.execute(f"""
-                    SELECT
-                        cnpj AS "CNPJ",
-                        nome_exibicao AS "Empresa",
-                        bairro AS "Bairro",
-                        cidade AS "Município",
-                        telefone_contato AS "Telefone",
-                        classificacao AS "Porte"
-                    FROM '{ARQUIVO_PARQUET}'
-                    WHERE cnpj != ? AND ({' OR '.join(cond_grupo)})
-                    LIMIT 25
-                """, params_grupo).df()
-
-                if not df_grupo.empty:
-                    with st.expander(f"Grupo Econômico / Sócio: +{len(df_grupo)} empresa(s) no RJ", expanded=False):
-                        st.caption("Outras empresas ativas vinculadas ao mesmo sócio-administrador ou raiz de CNPJ:")
-                        st.dataframe(df_grupo, use_container_width=True, hide_index=True)
-
-            with st.form(key=f"form_contato_{cnpj_atual_form}"):
-                status_escolhido = st.selectbox(
-                    "Resultado do Contato",
-                    options=status_opcoes,
-                    index=idx_status_padrao
-                )
-                agendar_retorno = st.checkbox(
-                    "Agendar data de retorno (follow-up)",
-                    value=(retorno_anterior_date is not None)
-                )
-                data_ret_input = st.date_input(
-                    "Data do próximo retorno",
-                    value=retorno_anterior_date if retorno_anterior_date else date.today(),
-                    format="DD/MM/YYYY"
-                )
-                obs_texto = st.text_area(
-                    "Observação",
-                    value=obs_anterior,
-                    height=80,
-                    placeholder="Ex.: Falado com sócio, retornar na quinta-feira..."
-                )
-                btn_salvar = st.form_submit_button("Salvar Registro", icon=":material/save:", use_container_width=True)
-
-                if btn_salvar:
-                    data_ret_str = data_ret_input.strftime("%d/%m/%Y") if agendar_retorno else ""
-                    with st.spinner("Salvando na nuvem..."):
-                        salvar_contato(
-                            cnpj=cnpj_atual_form,
-                            empresa=linha_cliente["Empresa"],
-                            status=status_escolhido,
-                            data_retorno=data_ret_str,
-                            observacao=obs_texto,
-                            usuario=st.session_state["usuario_atual"]
-                        )
-                    st.success("Contato registrado com sucesso!")
-                    st.rerun()
-        else:
-            st.info("Nenhum lead encontrado para os filtros selecionados.")
-
-# ==============================================================================
-# ABA 3: PARAMETRIZAÇÃO DA MENSAGEM PADRÃO DO WHATSAPP
-# ==============================================================================
-with aba_whatsapp:
-    st.subheader("Configuração de Mensagem Inicial no WhatsApp")
-    st.caption("Defina o texto padrão que será preenchido automaticamente ao clicar no botão WhatsApp do atendimento.")
-
-    with st.container(border=True):
-        wpp_habilitado_ui = st.toggle(
-            "Habilitar mensagem inicial automática ao abrir o WhatsApp",
-            value=config_wpp.get("habilitado", True)
-        )
-
-        wpp_template_ui = st.text_area(
-            "Texto da mensagem inicial",
-            value=config_wpp.get("template", MENSAGEM_WPP_PADRAO),
-            height=130,
-            disabled=not wpp_habilitado_ui,
-            help="Use as variáveis {empresa}, {socio}, {bairro} e {cidade} para personalizar cada envio automaticamente."
-        )
-
-        st.markdown(
-            "**Variáveis disponíveis:** `{empresa}` (Nome da empresa), `{socio}` (Primeiro nome do sócio), "
-            "`{bairro}` (Bairro do lead), `{cidade}` (Município do lead)."
-        )
-
-        if not df_previa.empty:
-            ex_emp = linha_cliente["Empresa"]
-            ex_soc = linha_cliente["Sócio-Administrador"]
-            ex_bai = linha_cliente["Bairro"]
-            ex_cid = linha_cliente["Município"]
-        else:
-            ex_emp, ex_soc, ex_bai, ex_cid = "PADARIA CENTRAL LTDA", "CARLOS SILVA", "SANTA CRUZ", "RIO DE JANEIRO"
-
-        if wpp_habilitado_ui and wpp_template_ui.strip():
-            previa_msg = formatar_mensagem_whatsapp(wpp_template_ui, ex_emp, ex_soc, ex_bai, ex_cid)
-            st.info(f"**Prévia da mensagem para {ex_emp}:**\n\n{previa_msg}")
-        else:
-            st.warning("Função desabilitada: ao clicar em WhatsApp, a conversa abrirá sem texto preenchido.")
-
-        if st.button("Salvar Parametrização do WhatsApp", icon=":material/save:", use_container_width=True):
-            with st.spinner("Salvando configuração na nuvem..."):
-                salvar_config_whatsapp(wpp_habilitado_ui, wpp_template_ui)
-            st.success("Configuração do WhatsApp atualizada e aplicada para toda a equipe!")
-            st.rerun()
-
-# ==============================================================================
-# ABA 4: EXPORTAÇÃO & DESEMPENHO DO TIME
-# ==============================================================================
-with aba_relatorios:
-    st.subheader("Exportação da Base Filtrada")
-    LIMITE_EXPORTACAO = 50000
-    if total_tabela > LIMITE_EXPORTACAO:
-        st.warning(f"O filtro atual possui {total_tabela:,} registros. Refine por Bairro, Rua ou Atividade para liberar a exportação (limite de 50.000 linhas na nuvem).".replace(",", "."))
-    else:
-        col_b1, col_b2, _ = st.columns([1.2, 1.2, 2.6])
-        with col_b1:
-            if st.button(f"Preparar CSV ({total_tabela:,} linhas)".replace(",", "."), icon=":material/table_view:", use_container_width=True):
-                df_exp = con.execute(f"""
-                    SELECT
-                        cnpj AS "CNPJ", nome_exibicao AS "Empresa", socio_administrador AS "Sócio-Administrador",
-                        telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
-                        classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
-                        data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
-                        bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
-                    FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
-                    ORDER BY {clausula_order}
-                """, params).df()
-                if not df_contatos.empty:
-                    df_exp = df_exp.merge(
-                        df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao", "usuario"]],
-                        left_on="CNPJ", right_on="cnpj", how="left"
-                    ).drop(columns=["cnpj"])
-                csv_data = df_exp.to_csv(index=False, sep=';', encoding='utf-8-sig').encode('utf-8-sig')
-                del df_exp
-                gc.collect()
-                st.download_button(
-                    label="Baixar Arquivo CSV",
-                    data=csv_data,
-                    file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.csv",
-                    mime="text/csv",
-                    icon=":material/download:",
-                    use_container_width=True
-                )
-
-        with col_b2:
-            if total_tabela <= 15000:
-                if st.button(f"Preparar Excel ({total_tabela:,} linhas)".replace(",", "."), icon=":material/description:", use_container_width=True):
-                    df_exp = con.execute(f"""
-                        SELECT
-                            cnpj AS "CNPJ", nome_exibicao AS "Empresa", socio_administrador AS "Sócio-Administrador",
-                            telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
-                            classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
-                            data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
-                            bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
-                        FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
-                        ORDER BY {clausula_order}
-                    """, params).df()
-                    if not df_contatos.empty:
-                        df_exp = df_exp.merge(
-                            df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao", "usuario"]],
-                            left_on="CNPJ", right_on="cnpj", how="left"
-                        ).drop(columns=["cnpj"])
-                    buf = io.BytesIO()
-                    with pd.ExcelWriter(buf, engine='openpyxl') as writer:
-                        df_exp.to_excel(writer, index=False, sheet_name='Leads')
-                    del df_exp
-                    gc.collect()
-                    st.download_button(
-                        label="Baixar Arquivo Excel",
-                        data=buf.getvalue(),
-                        file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                        icon=":material/download:",
-                        use_container_width=True
-                    )
-            else:
-                st.caption("Excel liberado até 15 mil linhas (use CSV acima disso).")
-
-    st.divider()
-    st.subheader("Desempenho da Equipe & Histórico de Contatos")
-    if df_contatos.empty:
-        st.info("Ainda não há contatos registrados na base.")
-    else:
-        c_res1, c_res2 = st.columns(2)
-        with c_res1:
-            st.markdown("**Contatos por Status**")
-            df_st_grp = df_contatos["status"].value_counts().reset_index()
-            df_st_grp.columns = ["Status", "Quantidade"]
-            st.dataframe(df_st_grp, use_container_width=True, hide_index=True)
-        with c_res2:
-            st.markdown("**Produtividade por Usuário**")
-            df_usr_grp = df_contatos["usuario"].value_counts().reset_index()
-            df_usr_grp.columns = ["Usuário", "Contatos Realizados"]
-            st.dataframe(df_usr_grp, use_container_width=True, hide_index=True)
-
-        st.markdown("**Últimos Contatos Registrados**")
-        st.dataframe(
-            df_contatos.rename(columns={
-                "cnpj": "CNPJ",
-                "empresa": "Empresa",
-                "status": "Status",
-                "data_retorno": "Retorno Agendado",
-                "observacao": "Observação",
-                "usuario": "Usuário",
-                "data_contato": "Data do Contato"
-            }),
-            use_container_width=True,
-            hide_index=True
-        )
-
-gc.collect()
+            THEN {lon_fb} + ((CAST(HASH(SUBSTR(endereco, 1, 25) || 'y') % 1000 AS INTEGER) - 500) * 0.00002
