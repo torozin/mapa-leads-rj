@@ -209,7 +209,6 @@ if "gps_lat" not in st.session_state:
 if "gps_lon" not in st.session_state:
     st.session_state["gps_lon"] = None
 
-# Captura coordenadas enviadas pelo botão GPS do navegador via query_params
 if "gps_lat" in st.query_params and "gps_lon" in st.query_params:
     try:
         st.session_state["gps_lat"] = round(float(st.query_params["gps_lat"]), 6)
@@ -640,8 +639,18 @@ with st.container(border=True):
             )
             lon_usuario_input = st.number_input("Longitude de Referência", value=float(lon_ref_padrao), format="%.6f")
 
-    with st.expander("Filtros Avançados (Porte, Natureza, Idade, Capital e CNAE)", expanded=False):
-        col3, col4 = st.columns(2)
+    with st.expander("Filtros Avançados (Grupo Econômico, Sócio Multi-CNPJ, Porte, Natureza, Idade, Capital e CNAE)", expanded=False):
+        col_grp_adv, col3, col4 = st.columns([1.4, 1, 1])
+        with col_grp_adv:
+            filtro_grupo_economico = st.selectbox(
+                "Grupo Econômico / Multi-CNPJ",
+                [
+                    "Todas as empresas",
+                    "Grupo Econômico (Matriz / Filiais - Raiz CNPJ)",
+                    "Sócio-Administrador com 2+ Empresas (Multi-CNPJ)",
+                    "Ambos (Raiz CNPJ ou Sócio Multi-CNPJ)"
+                ]
+            )
         with col3:
             classificacao_selecionada = st.selectbox(
                 "Porte / Regime",
@@ -670,11 +679,20 @@ with st.container(border=True):
                 ["Todas"] + listar_opcoes_distintas("atividade_principal", cidade_selecionada, bairro_selecionado)
             )
 
+# Alerta explicativo sempre que o filtro por Sócio Multi-CNPJ estiver ativo
+if "Sócio" in filtro_grupo_economico:
+    st.warning(
+        "**Nota sobre identificação por Sócio-Administrador:** Como os dados públicos da Receita Federal não exibem o CPF completo, "
+        "o vínculo por sócio é feito pelo **nome exato**. Nomes comuns podem incluir **homônimos** (pessoas diferentes com o mesmo nome). "
+        "Para vínculo societário 100% comprovado, utilize a opção **Grupo Econômico (Matriz / Filiais - Raiz CNPJ)**."
+    )
+
 chave_filtro_atual = (
     cidade_selecionada, bairro_selecionado, classificacao_selecionada,
     natureza_selecionada, idade_selecionada, capital_selecionado,
     atividade_selecionada, filtro_contato, busca_logradouro, busca_texto,
-    filtro_abertura, somente_celular, somente_com_socio, raio_km_label, ordenacao_escolhida
+    filtro_abertura, somente_celular, somente_com_socio, raio_km_label,
+    ordenacao_escolhida, filtro_grupo_economico
 )
 if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
     st.session_state["ponto_clicado"] = None
@@ -727,6 +745,40 @@ if somente_celular:
 if somente_com_socio:
     condicoes.append("socio_administrador IS NOT NULL AND TRIM(socio_administrador) != '' AND LOWER(socio_administrador) NOT LIKE '%não%'")
 
+# Filtro avançado de Grupo Econômico (Raiz CNPJ) e/ou Sócio Multi-CNPJ
+cond_raiz_multi = f"""
+    SPLIT_PART(cnpj, '/', 1) IN (
+        SELECT SPLIT_PART(cnpj, '/', 1)
+        FROM '{ARQUIVO_PARQUET}'
+        WHERE LENGTH(SPLIT_PART(cnpj, '/', 1)) >= 8
+        GROUP BY 1
+        HAVING COUNT(*) >= 2
+    )
+"""
+cond_socio_multi = f"""
+    (
+        socio_administrador IS NOT NULL
+        AND TRIM(socio_administrador) != ''
+        AND LOWER(socio_administrador) NOT LIKE '%não%'
+        AND REPLACE(socio_administrador, '.', '') IN (
+            SELECT REPLACE(socio_administrador, '.', '')
+            FROM '{ARQUIVO_PARQUET}'
+            WHERE socio_administrador IS NOT NULL
+              AND TRIM(socio_administrador) != ''
+              AND LOWER(socio_administrador) NOT LIKE '%não%'
+            GROUP BY 1
+            HAVING COUNT(*) >= 2
+        )
+    )
+"""
+
+if filtro_grupo_economico == "Grupo Econômico (Matriz / Filiais - Raiz CNPJ)":
+    condicoes.append(cond_raiz_multi)
+elif filtro_grupo_economico == "Sócio-Administrador com 2+ Empresas (Multi-CNPJ)":
+    condicoes.append(cond_socio_multi)
+elif filtro_grupo_economico == "Ambos (Raiz CNPJ ou Sócio Multi-CNPJ)":
+    condicoes.append(f"({cond_raiz_multi} OR {cond_socio_multi})")
+
 cnpjs_contatados_lista = df_contatos["cnpj"].dropna().unique().tolist()
 hoje_date = date.today()
 
@@ -762,7 +814,6 @@ elif filtro_contato == "Retornos Pendentes (Hoje/Atrasados)":
     else:
         condicoes.append("1 = 0")
 
-# Expressão SQL de Distância Haversine (em km) quando o filtro de raio está ativo
 if raio_km_valor is not None:
     expr_distancia_km = f"""
         (6371.0 * ACOS(LEAST(1.0, GREATEST(-1.0,
@@ -775,7 +826,6 @@ if raio_km_valor is not None:
 else:
     expr_distancia_km = "NULL"
 
-# Expressão SQL de Score de Aderência (0 a 100 pts)
 expr_score_sql = """
     (
         CASE WHEN REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') THEN 35 ELSE 0 END +
@@ -855,7 +905,6 @@ with aba_mapa:
 
     mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="OpenStreetMap")
 
-    # Se filtro por raio estiver ativo, desenha o círculo de alcance e o marcador da posição atual
     if raio_km_valor is not None:
         folium.Marker(
             location=[lat_usuario_input, lon_usuario_input],
@@ -1140,7 +1189,7 @@ with aba_operacao:
             raiz_cnpj = str(cnpj_atual_form).split("/")[0].strip()
 
             cond_grupo = []
-            params_grupo = [cnpj_atual_form]
+            params_grupo = []
             if len(raiz_cnpj) >= 8:
                 cond_grupo.append("SPLIT_PART(cnpj, '/', 1) = ?")
                 params_grupo.append(raiz_cnpj)
@@ -1149,8 +1198,14 @@ with aba_operacao:
                 params_grupo.append(socio_limpo)
 
             if cond_grupo:
+                expr_tipo_vinculo = (
+                    f"CASE WHEN SPLIT_PART(cnpj, '/', 1) = '{raiz_cnpj}' THEN 'Mesma Raiz CNPJ (Matriz/Filial)' ELSE 'Mesmo Nome de Sócio' END"
+                    if len(raiz_cnpj) >= 8 else
+                    "'Mesmo Nome de Sócio'"
+                )
                 df_grupo = query_df(f"""
                     SELECT
+                        {expr_tipo_vinculo} AS "Vínculo",
                         cnpj AS "CNPJ",
                         nome_exibicao AS "Empresa",
                         bairro AS "Bairro",
@@ -1160,11 +1215,16 @@ with aba_operacao:
                     FROM '{ARQUIVO_PARQUET}'
                     WHERE cnpj != ? AND ({' OR '.join(cond_grupo)})
                     LIMIT 25
-                """, params_grupo)
+                """, [cnpj_atual_form] + params_grupo)
 
                 if not df_grupo.empty:
-                    with st.expander(f"Grupo Econômico / Sócio: +{len(df_grupo)} empresa(s) no RJ", expanded=False):
-                        st.caption("Outras empresas ativas vinculadas ao mesmo sócio-administrador ou raiz de CNPJ:")
+                    tem_vinculo_por_nome = (df_grupo["Vínculo"] == "Mesmo Nome de Sócio").any()
+                    with st.expander(f"Grupo Econômico / Sócio: +{len(df_grupo)} empresa(s) no RJ", expanded=True):
+                        if tem_vinculo_por_nome:
+                            st.warning(
+                                "Atenção: empresas marcadas como **Mesmo Nome de Sócio** foram localizadas pelo nome exato do sócio-administrador "
+                                "(sem CPF na base pública) e podem incluir homônimos. Confira bairro, atividade ou telefone antes de abordar."
+                            )
                         st.dataframe(df_grupo, use_container_width=True, hide_index=True)
                         opcoes_grupo = [f"{r['CNPJ']} | {r['Empresa']}" for _, r in df_grupo.iterrows()]
                         emp_grupo_sel = st.selectbox("Selecionar empresa do grupo:", options=opcoes_grupo, key=f"sel_grp_{cnpj_atual_form}")
