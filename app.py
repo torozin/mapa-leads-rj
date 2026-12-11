@@ -2,6 +2,7 @@ import os
 import re
 import io
 import gc
+import json
 import time
 import hmac
 import hashlib
@@ -19,10 +20,11 @@ st.set_page_config(page_title="Prospecção de Leads - RJ", layout="wide")
 
 st.markdown("""
 <style>
-    /* Fundo geral suave e cabeçalho estilizado */
+    /* Fundo geral suave */
     .stApp {
         background-color: #F0F4F8;
     }
+
     /* Cartões de métricas */
     div[data-testid="stMetric"] {
         background-color: #FFFFFF;
@@ -32,24 +34,47 @@ st.markdown("""
         border-radius: 8px;
         box-shadow: 0 1px 3px rgba(0,0,0,0.05);
     }
+
     /* Cartões com borda (filtros e resumo do cliente) */
     div[data-testid="stVerticalBlockBorderWrapper"] > div {
         background-color: #FFFFFF;
         border-radius: 10px;
     }
-    /* Abas mais destacadas */
+
+    /* Barra de Abas com maior destaque visual */
+    div[data-baseweb="tab-list"] {
+        background-color: #FFFFFF;
+        padding: 8px;
+        border-radius: 10px;
+        border: 1px solid #CBD5E1;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+        gap: 8px;
+        margin-bottom: 12px;
+    }
     button[data-baseweb="tab"] {
-        background-color: #E2E8F0;
-        border-radius: 8px 8px 0 0;
-        padding: 8px 16px;
-        margin-right: 4px;
-        font-weight: 600;
+        background-color: #F1F5F9 !important;
+        color: #334155 !important;
+        border-radius: 8px !important;
+        padding: 12px 20px !important;
+        font-size: 15px !important;
+        font-weight: 600 !important;
+        border: 1px solid transparent !important;
+        transition: all 0.15s ease-in-out;
+    }
+    button[data-baseweb="tab"]:hover {
+        background-color: #E2E8F0 !important;
+        color: #0F172A !important;
     }
     button[data-baseweb="tab"][aria-selected="true"] {
         background-color: #0F62FE !important;
         color: #FFFFFF !important;
+        box-shadow: 0 2px 6px rgba(15, 98, 254, 0.35) !important;
     }
-    /* Botões principais */
+    div[data-baseweb="tab-highlight"] {
+        display: none !important;
+    }
+
+    /* Botões nativos principais */
     div.stButton > button, div.stFormSubmitButton > button {
         background-color: #0F62FE;
         color: #FFFFFF;
@@ -60,6 +85,80 @@ st.markdown("""
     div.stButton > button:hover, div.stFormSubmitButton > button:hover {
         background-color: #0353E9;
         color: #FFFFFF;
+    }
+
+    /* Botões customizados WhatsApp e Google Maps com ícones oficiais SVG */
+    .acoes-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 10px;
+        margin-top: 12px;
+    }
+    .btn-acao-wpp {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        background-color: #25D366;
+        color: #FFFFFF !important;
+        text-decoration: none !important;
+        padding: 10px 14px;
+        border-radius: 7px;
+        font-weight: 600;
+        font-size: 14px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.12);
+        transition: background-color 0.15s;
+    }
+    .btn-acao-wpp:hover {
+        background-color: #1EBE5D;
+        color: #FFFFFF !important;
+    }
+    .btn-acao-wpp-disabled {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        background-color: #CBD5E1;
+        color: #64748B !important;
+        padding: 10px 14px;
+        border-radius: 7px;
+        font-weight: 600;
+        font-size: 14px;
+        cursor: not-allowed;
+    }
+    .btn-acao-maps {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        gap: 8px;
+        background-color: #FFFFFF;
+        color: #1A73E8 !important;
+        border: 1.5px solid #1A73E8;
+        text-decoration: none !important;
+        padding: 9px 14px;
+        border-radius: 7px;
+        font-weight: 600;
+        font-size: 14px;
+        box-shadow: 0 1px 3px rgba(0,0,0,0.06);
+        transition: background-color 0.15s;
+    }
+    .btn-acao-maps:hover {
+        background-color: #EFF6FF;
+        color: #1557B0 !important;
+    }
+    .lead-info-row {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin-bottom: 6px;
+        font-size: 14px;
+        color: #1E293B;
+        line-height: 1.4;
+    }
+    .lead-info-icon {
+        flex-shrink: 0;
+        margin-top: 2px;
+        color: #475569;
     }
 </style>
 """, unsafe_allow_html=True)
@@ -143,7 +242,7 @@ with col_titulo:
 with col_user:
     st.caption(f"Usuário: **{st.session_state['usuario_atual']}** | Sessão ativa")
 with col_sair:
-    if st.button("Sair", use_container_width=True):
+    if st.button("Sair", icon=":material/logout:", use_container_width=True):
         st.session_state["logado"] = False
         st.session_state["usuario_atual"] = ""
         if "sessao" in st.query_params:
@@ -152,6 +251,7 @@ with col_sair:
 
 ARQUIVO_PARQUET = "leads_rj_completo.parquet"
 ARQUIVO_CONTATOS = "contatos_leads.csv"
+ARQUIVO_CONFIG_WPP = "config_whatsapp.json"
 HF_REPO_ID = st.secrets.get("HF_REPO_ID", "torozin/base-cnpj-rj")
 HF_TOKEN = st.secrets.get("HF_TOKEN", "")
 
@@ -238,22 +338,107 @@ def salvar_contato(cnpj, empresa, status, data_retorno, observacao, usuario):
             commit_message=f"Contato registrado: {cnpj} ({usuario})"
         )
 
-df_contatos = carregar_contatos()
+# --- PERSISTÊNCIA DA MENSAGEM PADRÃO DO WHATSAPP ---
+MENSAGEM_WPP_PADRAO = "Olá {socio}, tudo bem? Gostaria de falar com o responsável pela empresa {empresa}."
 
-def montar_link_whatsapp(telefone_str: str, empresa: str, socio: str) -> str:
+def carregar_config_whatsapp() -> dict:
+    if "config_wpp" in st.session_state:
+        return st.session_state["config_wpp"]
+
+    cfg = {"habilitado": True, "template": MENSAGEM_WPP_PADRAO}
+    try:
+        if HF_TOKEN:
+            caminho_cfg = hf_hub_download(
+                repo_id=HF_REPO_ID,
+                filename=ARQUIVO_CONFIG_WPP,
+                repo_type="dataset",
+                token=HF_TOKEN,
+                force_download=True
+            )
+            with open(caminho_cfg, "r", encoding="utf-8") as f:
+                dados = json.load(f)
+                cfg["habilitado"] = bool(dados.get("habilitado", True))
+                cfg["template"] = str(dados.get("template", MENSAGEM_WPP_PADRAO))
+        elif os.path.exists(ARQUIVO_CONFIG_WPP):
+            with open(ARQUIVO_CONFIG_WPP, "r", encoding="utf-8") as f:
+                dados = json.load(f)
+                cfg["habilitado"] = bool(dados.get("habilitado", True))
+                cfg["template"] = str(dados.get("template", MENSAGEM_WPP_PADRAO))
+    except Exception:
+        if os.path.exists(ARQUIVO_CONFIG_WPP):
+            with open(ARQUIVO_CONFIG_WPP, "r", encoding="utf-8") as f:
+                dados = json.load(f)
+                cfg["habilitado"] = bool(dados.get("habilitado", True))
+                cfg["template"] = str(dados.get("template", MENSAGEM_WPP_PADRAO))
+
+    st.session_state["config_wpp"] = cfg
+    return cfg
+
+def salvar_config_whatsapp(habilitado: bool, template: str):
+    cfg = {"habilitado": bool(habilitado), "template": str(template).strip()}
+    with open(ARQUIVO_CONFIG_WPP, "w", encoding="utf-8") as f:
+        json.dump(cfg, f, ensure_ascii=False, indent=2)
+    st.session_state["config_wpp"] = cfg
+
+    if HF_TOKEN:
+        api = HfApi(token=HF_TOKEN)
+        api.upload_file(
+            path_or_fileobj=ARQUIVO_CONFIG_WPP,
+            path_in_repo=ARQUIVO_CONFIG_WPP,
+            repo_id=HF_REPO_ID,
+            repo_type="dataset",
+            commit_message="Atualização de mensagem padrão WhatsApp"
+        )
+
+df_contatos = carregar_contatos()
+config_wpp = carregar_config_whatsapp()
+
+def formatar_mensagem_whatsapp(template: str, empresa: str, socio: str, bairro: str, cidade: str) -> str:
+    primeiro_nome = (
+        str(socio).replace(".", "").strip().split(" ")[0].title()
+        if socio and "não" not in str(socio).lower()
+        else ""
+    )
+    texto = template.replace("{empresa}", str(empresa).strip())
+    texto = texto.replace("{socio}", primeiro_nome)
+    texto = texto.replace("{bairro}", str(bairro).strip())
+    texto = texto.replace("{cidade}", str(cidade).strip())
+    # Limpa espaço duplo caso {socio} esteja vazio
+    texto = re.sub(r"\s+,", ",", texto)
+    texto = re.sub(r"\s{2,}", " ", texto).strip()
+    return texto
+
+def montar_link_whatsapp(telefone_str: str, empresa: str, socio: str, bairro: str, cidade: str) -> str:
     digitos = re.sub(r"\D", "", str(telefone_str))
     if len(digitos) in (10, 11):
         digitos = "55" + digitos
     if len(digitos) < 12:
         return ""
-    primeiro_nome = str(socio).replace(".", "").strip().split(" ")[0].title() if socio and "não" not in str(socio).lower() else ""
-    saudacao = f"Olá {primeiro_nome}, tudo bem?" if primeiro_nome else "Olá, tudo bem?"
-    msg = urllib.parse.quote(f"{saudacao} Gostaria de falar com o responsável pela {empresa}.")
-    return f"https://wa.me/{digitos}?text={msg}"
+    if config_wpp.get("habilitado", True) and config_wpp.get("template", "").strip():
+        msg_final = formatar_mensagem_whatsapp(
+            config_wpp["template"], empresa, socio, bairro, cidade
+        )
+        return f"https://wa.me/{digitos}?text={urllib.parse.quote(msg_final)}"
+    return f"https://wa.me/{digitos}"
 
 def montar_link_maps(endereco: str, bairro: str, cidade: str) -> str:
     busca = urllib.parse.quote(f"{endereco}, {bairro}, {cidade} - RJ")
     return f"https://www.google.com/maps/search/?api=1&query={busca}"
+
+# Ícones SVG corporativos oficiais (WhatsApp, Google Maps e detalhes do cartão)
+SVG_WHATSAPP = """<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824zM12 2C6.477 2 2 6.477 2 12c0 1.89.525 3.66 1.438 5.168L2 22l4.978-1.418A9.955 9.955 0 0012 22c5.523 0 10-4.477 10-10S17.523 2 12 2z"/></svg>"""
+
+SVG_MAPS = """<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#EA4335"/><circle cx="12" cy="9" r="2.6" fill="#FFFFFF"/></svg>"""
+
+SVG_EMPRESA = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></svg>"""
+
+SVG_USER = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>"""
+
+SVG_PHONE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>"""
+
+SVG_BRIEFCASE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>"""
+
+SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>"""
 
 @st.cache_resource
 def get_conexao():
@@ -436,7 +621,6 @@ if atividade_selecionada != "Todas":
     condicoes.append("atividade_principal = ?")
     params.append(atividade_selecionada)
 
-# Lógica de filtro de contatos e follow-ups
 cnpjs_contatados_lista = df_contatos["cnpj"].dropna().unique().tolist()
 hoje_date = date.today()
 
@@ -504,15 +688,16 @@ m2.metric("Total Já Contatados", f"{len(df_contatos):,}".replace(",", "."))
 m3.metric("Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
 m4.metric("Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()):,}".replace(",", "."))
 
-# --- NAVEGAÇÃO EM ABAS PARA UX RÁPIDA NO CELULAR E NO PC ---
-aba_operacao, aba_mapa, aba_relatorios = st.tabs([
-    "📋 Lista & Atendimento",
-    "🗺️ Mapa Geográfico",
-    "📥 Exportação & Desempenho"
+# --- NAVEGAÇÃO EM ABAS COM DESTAQUE VISUAL E ÍCONES MATERIAL ---
+aba_operacao, aba_mapa, aba_whatsapp, aba_relatorios = st.tabs([
+    ":material/list_alt: Lista & Atendimento",
+    ":material/map: Mapa Geográfico",
+    ":material/chat: Mensagem WhatsApp",
+    ":material/analytics: Exportação & Desempenho"
 ])
 
 # ==============================================================================
-# ABA 2: MAPA GEOGRÁFICO (PROCESSADO ANTES PARA REFLETIR CLIQUE NA TABELA)
+# ABA 2: MAPA GEOGRÁFICO
 # ==============================================================================
 with aba_mapa:
     LIMITE_PONTOS_MAPA = 500
@@ -529,7 +714,7 @@ with aba_mapa:
         LIMIT {LIMITE_PONTOS_MAPA}
     """, params).df()
 
-    st.caption(f"Exibindo **{len(pontos_unicos):,}** locais distintos. **Clique em um ponto no mapa** para filtrar os CNPJs daquele local na aba Lista & Atendimento.".replace(",", "."))
+    st.caption(f"Exibindo **{len(pontos_unicos):,}** locais distintos. Clique em um marcador no mapa para filtrar os CNPJs daquele local na aba Lista & Atendimento.".replace(",", "."))
 
     if not pontos_unicos.empty:
         lat_centro = float(pontos_unicos['lat_grp'].median())
@@ -587,9 +772,9 @@ with aba_operacao:
         lat_c, lon_c = ponto_ativo
         col_aviso, col_limpar = st.columns([4, 1.2])
         with col_aviso:
-            st.info(f"📍 **Lista filtrada pelo ponto clicado no mapa** (Lat: {lat_c}, Lon: {lon_c})")
+            st.info(f"Lista filtrada pelo ponto selecionado no mapa (Lat: {lat_c}, Lon: {lon_c})")
         with col_limpar:
-            if st.button("Limpar filtro do mapa", use_container_width=True):
+            if st.button("Limpar filtro do mapa", icon=":material/filter_alt_off:", use_container_width=True):
                 st.session_state["ponto_clicado"] = None
                 st.session_state["cnpj_selecionado_tabela"] = None
                 st.rerun()
@@ -626,12 +811,12 @@ with aba_operacao:
         mapa_retorno = {}
         mapa_obs = {}
         for _, c_row in df_contatos.iterrows():
-            mapa_status[c_row["cnpj"]] = f"✅ {c_row['status']} ({c_row['usuario']})"
+            mapa_status[c_row["cnpj"]] = f"{c_row['status']} ({c_row['usuario']})"
             mapa_data[c_row["cnpj"]] = c_row["data_contato"]
             mapa_retorno[c_row["cnpj"]] = c_row["data_retorno"] if c_row["data_retorno"] else "-"
             mapa_obs[c_row["cnpj"]] = c_row["observacao"]
 
-        df_previa.insert(0, "Status Contato", df_previa["CNPJ"].map(mapa_status).fillna("⏳ Pendente"))
+        df_previa.insert(0, "Status Contato", df_previa["CNPJ"].map(mapa_status).fillna("Pendente"))
         df_previa.insert(1, "Data Contato", df_previa["CNPJ"].map(mapa_data).fillna("-"))
         df_previa.insert(2, "Retorno", df_previa["CNPJ"].map(mapa_retorno).fillna("-"))
         df_previa.insert(3, "Obs. Contato", df_previa["CNPJ"].map(mapa_obs).fillna(""))
@@ -640,7 +825,7 @@ with aba_operacao:
 
     with col_tabela:
         st.subheader(f"Leads ({total_tabela:,})".replace(",", "."))
-        st.caption("👆 Toque/clique na caixa à esquerda da linha para abrir o atendimento ao lado (deslize para os lados para ver mais colunas).")
+        st.caption("Selecione a caixa à esquerda de uma linha para abrir o atendimento ao lado (deslize para os lados para ver mais colunas).")
 
         evento_tabela = st.dataframe(
             df_previa,
@@ -715,7 +900,7 @@ with aba_operacao:
                 dt_salva = reg_existente.iloc[0]["data_contato"]
                 usr_salvo = reg_existente.iloc[0]["usuario"]
                 ret_salvo = reg_existente.iloc[0]["data_retorno"]
-                info_ultimo_contato = f"📅 **Último contato:** {dt_salva} por **{usr_salvo}**"
+                info_ultimo_contato = f"Último contato: {dt_salva} por {usr_salvo}"
                 if st_salvo in status_opcoes:
                     idx_status_padrao = status_opcoes.index(st_salvo)
                 if ret_salvo:
@@ -724,19 +909,14 @@ with aba_operacao:
                     except ValueError:
                         retorno_anterior_date = None
 
-            # Cartão de ação rápida (WhatsApp + Maps + Dados do Lead)
+            # Cartão corporativo com ícones SVG oficiais para WhatsApp e Google Maps
             with st.container(border=True):
-                st.markdown(f"**🏢 {linha_cliente['Empresa']}**")
-                st.caption(f"CNPJ: `{linha_cliente['CNPJ']}` | {info_ultimo_contato}")
-                st.markdown(f"👤 **Sócio:** {linha_cliente['Sócio-Administrador']}")
-                st.markdown(f"📞 **Telefone:** {linha_cliente['Telefone']}")
-                st.markdown(f"🏷️ **Atividade:** {linha_cliente['Atividade Principal']}")
-                st.markdown(f"📍 **Endereço:** {linha_cliente['Endereço Completo']}")
-
                 link_wpp = montar_link_whatsapp(
                     linha_cliente["Telefone"],
                     linha_cliente["Empresa"],
-                    linha_cliente["Sócio-Administrador"]
+                    linha_cliente["Sócio-Administrador"],
+                    linha_cliente["Bairro"],
+                    linha_cliente["Município"]
                 )
                 link_maps = montar_link_maps(
                     linha_cliente["Endereço Completo"],
@@ -744,14 +924,47 @@ with aba_operacao:
                     linha_cliente["Município"]
                 )
 
-                btn_c1, btn_c2 = st.columns(2)
-                with btn_c1:
-                    if link_wpp:
-                        st.link_button("💬 Chamar no WhatsApp", link_wpp, use_container_width=True)
-                    else:
-                        st.button("Sem WhatsApp válido", disabled=True, use_container_width=True)
-                with btn_c2:
-                    st.link_button("📍 Abrir no Maps", link_maps, use_container_width=True)
+                botao_wpp_html = (
+                    f'<a href="{link_wpp}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>WhatsApp</span></a>'
+                    if link_wpp else
+                    f'<div class="btn-acao-wpp-disabled">{SVG_WHATSAPP}<span>Sem WhatsApp</span></div>'
+                )
+                botao_maps_html = (
+                    f'<a href="{link_maps}" target="_blank" rel="noopener noreferrer" class="btn-acao-maps">{SVG_MAPS}<span>Google Maps</span></a>'
+                )
+
+                cartao_html = f"""
+                <div style="font-family: sans-serif;">
+                    <div class="lead-info-row" style="font-size: 16px; font-weight: 700; color: #0F172A; margin-bottom: 2px;">
+                        {SVG_EMPRESA}
+                        <span>{linha_cliente['Empresa']}</span>
+                    </div>
+                    <div style="font-size: 12px; color: #64748B; margin-bottom: 10px; padding-left: 24px;">
+                        CNPJ: <b>{linha_cliente['CNPJ']}</b> &nbsp;|&nbsp; {info_ultimo_contato}
+                    </div>
+                    <div class="lead-info-row">
+                        {SVG_USER}
+                        <span><b>Sócio:</b> {linha_cliente['Sócio-Administrador']}</span>
+                    </div>
+                    <div class="lead-info-row">
+                        {SVG_PHONE}
+                        <span><b>Telefone:</b> {linha_cliente['Telefone']}</span>
+                    </div>
+                    <div class="lead-info-row">
+                        {SVG_BRIEFCASE}
+                        <span><b>Atividade:</b> {linha_cliente['Atividade Principal']}</span>
+                    </div>
+                    <div class="lead-info-row">
+                        {SVG_PIN}
+                        <span><b>Endereço:</b> {linha_cliente['Endereço Completo']}</span>
+                    </div>
+                    <div class="acoes-grid">
+                        {botao_wpp_html}
+                        {botao_maps_html}
+                    </div>
+                </div>
+                """
+                st.markdown(cartao_html, unsafe_allow_html=True)
 
             with st.form(key=f"form_contato_{cnpj_atual_form}"):
                 status_escolhido = st.selectbox(
@@ -774,7 +987,7 @@ with aba_operacao:
                     height=80,
                     placeholder="Ex.: Falado com sócio, retornar na quinta-feira..."
                 )
-                btn_salvar = st.form_submit_button("💾 Salvar Registro", use_container_width=True)
+                btn_salvar = st.form_submit_button("Salvar Registro", icon=":material/save:", use_container_width=True)
 
                 if btn_salvar:
                     data_ret_str = data_ret_input.strftime("%d/%m/%Y") if agendar_retorno else ""
@@ -793,7 +1006,54 @@ with aba_operacao:
             st.info("Nenhum lead encontrado para os filtros selecionados.")
 
 # ==============================================================================
-# ABA 3: EXPORTAÇÃO & DESEMPENHO DO TIME
+# ABA 3: PARAMETRIZAÇÃO DA MENSAGEM PADRÃO DO WHATSAPP
+# ==============================================================================
+with aba_whatsapp:
+    st.subheader("Configuração de Mensagem Inicial no WhatsApp")
+    st.caption("Defina o texto padrão que será preenchido automaticamente ao clicar no botão WhatsApp do atendimento.")
+
+    with st.container(border=True):
+        wpp_habilitado_ui = st.toggle(
+            "Habilitar mensagem inicial automática ao abrir o WhatsApp",
+            value=config_wpp.get("habilitado", True)
+        )
+
+        wpp_template_ui = st.text_area(
+            "Texto da mensagem inicial",
+            value=config_wpp.get("template", MENSAGEM_WPP_PADRAO),
+            height=130,
+            disabled=not wpp_habilitado_ui,
+            help="Use as variáveis {empresa}, {socio}, {bairro} e {cidade} para personalizar cada envio automaticamente."
+        )
+
+        st.markdown(
+            "**Variáveis disponíveis:** `{empresa}` (Nome da empresa), `{socio}` (Primeiro nome do sócio), "
+            "`{bairro}` (Bairro do lead), `{cidade}` (Município do lead)."
+        )
+
+        # Pré-visualização dinâmica com o lead atualmente selecionado ou exemplo
+        if not df_previa.empty:
+            ex_emp = linha_cliente["Empresa"]
+            ex_soc = linha_cliente["Sócio-Administrador"]
+            ex_bai = linha_cliente["Bairro"]
+            ex_cid = linha_cliente["Município"]
+        else:
+            ex_emp, ex_soc, ex_bai, ex_cid = "PADARIA CENTRAL LTDA", "CARLOS SILVA", "SANTA CRUZ", "RIO DE JANEIRO"
+
+        if wpp_habilitado_ui and wpp_template_ui.strip():
+            previa_msg = formatar_mensagem_whatsapp(wpp_template_ui, ex_emp, ex_soc, ex_bai, ex_cid)
+            st.info(f"**Prévia da mensagem para {ex_emp}:**\n\n{previa_msg}")
+        else:
+            st.warning("Função desabilitada: ao clicar em WhatsApp, a conversa abrirá sem texto preenchido.")
+
+        if st.button("Salvar Parametrização do WhatsApp", icon=":material/save:", use_container_width=True):
+            with st.spinner("Salvando configuração na nuvem..."):
+                salvar_config_whatsapp(wpp_habilitado_ui, wpp_template_ui)
+            st.success("Configuração do WhatsApp atualizada e aplicada para toda a equipe!")
+            st.rerun()
+
+# ==============================================================================
+# ABA 4: EXPORTAÇÃO & DESEMPENHO DO TIME
 # ==============================================================================
 with aba_relatorios:
     st.subheader("Exportação da Base Filtrada")
@@ -803,7 +1063,7 @@ with aba_relatorios:
     else:
         col_b1, col_b2, _ = st.columns([1.2, 1.2, 2.6])
         with col_b1:
-            if st.button(f"Preparar CSV ({total_tabela:,} linhas)".replace(",", "."), use_container_width=True):
+            if st.button(f"Preparar CSV ({total_tabela:,} linhas)".replace(",", "."), icon=":material/table_view:", use_container_width=True):
                 df_exp = con.execute(f"""
                     SELECT
                         cnpj AS "CNPJ", nome_exibicao AS "Empresa", socio_administrador AS "Sócio-Administrador",
@@ -827,12 +1087,13 @@ with aba_relatorios:
                     data=csv_data,
                     file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.csv",
                     mime="text/csv",
+                    icon=":material/download:",
                     use_container_width=True
                 )
 
         with col_b2:
             if total_tabela <= 15000:
-                if st.button(f"Preparar Excel ({total_tabela:,} linhas)".replace(",", "."), use_container_width=True):
+                if st.button(f"Preparar Excel ({total_tabela:,} linhas)".replace(",", "."), icon=":material/description:", use_container_width=True):
                     df_exp = con.execute(f"""
                         SELECT
                             cnpj AS "CNPJ", nome_exibicao AS "Empresa", socio_administrador AS "Sócio-Administrador",
@@ -858,6 +1119,7 @@ with aba_relatorios:
                         data=buf.getvalue(),
                         file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.xlsx",
                         mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        icon=":material/download:",
                         use_container_width=True
                     )
             else:
