@@ -203,6 +203,8 @@ if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 if "cnpj_selecionado_tabela" not in st.session_state:
     st.session_state["cnpj_selecionado_tabela"] = None
+if "filtro_socio_ativo" not in st.session_state:
+    st.session_state["filtro_socio_ativo"] = ""
 
 token_url = st.query_params.get("sessao", "")
 usuario_valido = validar_token_sessao(token_url)
@@ -424,19 +426,12 @@ def montar_link_maps(endereco: str, bairro: str, cidade: str) -> str:
     busca = urllib.parse.quote(f"{endereco}, {bairro}, {cidade} - RJ")
     return f"https://www.google.com/maps/search/?api=1&query={busca}"
 
-# Ícones SVG corporativos oficiais (WhatsApp, Google Maps e detalhes do cartão)
 SVG_WHATSAPP = """<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824zM12 2C6.477 2 2 6.477 2 12c0 1.89.525 3.66 1.438 5.168L2 22l4.978-1.418A9.955 9.955 0 0012 22c5.523 0 10-4.477 10-10S17.523 2 12 2z"/></svg>"""
-
 SVG_MAPS = """<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#EA4335"/><circle cx="12" cy="9" r="2.6" fill="#FFFFFF"/></svg>"""
-
 SVG_EMPRESA = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></svg>"""
-
 SVG_USER = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>"""
-
 SVG_PHONE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>"""
-
 SVG_BRIEFCASE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>"""
-
 SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>"""
 
 @st.cache_resource
@@ -517,7 +512,7 @@ def listar_opcoes_distintas(coluna, cidade, bairro):
 
 # --- BARRA DE FILTROS COMPACTA (PC E CELULAR) ---
 with st.container(border=True):
-    col1, col2, col_st = st.columns([2, 2, 1.6])
+    col1, col2, col_st, col_rec = st.columns([1.8, 1.8, 1.5, 1.5])
     with col1:
         municipios_qtd = listar_municipios()
         opcoes_cidades = [f"{c} ({q:,})".replace(",", ".") for c, q in municipios_qtd]
@@ -538,6 +533,18 @@ with st.container(border=True):
                 "Apenas Já Contatados"
             ]
         )
+    with col_rec:
+        filtro_abertura = st.selectbox(
+            "Recém-Abertas",
+            [
+                "Todas as Datas",
+                "Últimos 30 dias",
+                "Últimos 60 dias",
+                "Últimos 90 dias",
+                "Últimos 6 meses",
+                "Abertas este ano"
+            ]
+        )
 
     col_rua, col_busca = st.columns(2)
     with col_rua:
@@ -550,6 +557,15 @@ with st.container(border=True):
             "Busca Rápida (Empresa, Sócio ou CNPJ)",
             placeholder="Digite nome, sócio ou número de CNPJ..."
         ).strip()
+
+    col_chk1, col_ord, _ = st.columns([1.6, 1.6, 2.8])
+    with col_chk1:
+        somente_celular = st.checkbox("Somente Celular / WhatsApp (9 dígitos)", value=False)
+    with col_ord:
+        ordenacao_escolhida = st.selectbox(
+            "Ordenar lista por",
+            ["Endereço / Rua (A-Z)", "Mais Recentes Primeiro", "Empresa (A-Z)"]
+        )
 
     with st.expander("Filtros Avançados (Porte, Natureza, Idade, Capital e CNAE)", expanded=False):
         col3, col4 = st.columns(2)
@@ -584,7 +600,8 @@ with st.container(border=True):
 chave_filtro_atual = (
     cidade_selecionada, bairro_selecionado, classificacao_selecionada,
     natureza_selecionada, idade_selecionada, capital_selecionado,
-    atividade_selecionada, filtro_contato, busca_logradouro, busca_texto
+    atividade_selecionada, filtro_contato, busca_logradouro, busca_texto,
+    filtro_abertura, somente_celular, ordenacao_escolhida
 )
 if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
     st.session_state["ponto_clicado"] = None
@@ -619,6 +636,30 @@ if capital_selecionado != "Todas":
 if atividade_selecionada != "Todas":
     condicoes.append("atividade_principal = ?")
     params.append(atividade_selecionada)
+
+# Filtro de empresas recém-abertas via data_abertura (DD/MM/YYYY)
+if filtro_abertura != "Todas as Datas":
+    mapa_dias_abertura = {
+        "Últimos 30 dias": "CURRENT_DATE - INTERVAL 30 DAY",
+        "Últimos 60 dias": "CURRENT_DATE - INTERVAL 60 DAY",
+        "Últimos 90 dias": "CURRENT_DATE - INTERVAL 90 DAY",
+        "Últimos 6 meses": "CURRENT_DATE - INTERVAL 180 DAY",
+        "Abertas este ano": f"DATE '{date.today().year}-01-01'",
+    }
+    limite_dt_sql = mapa_dias_abertura[filtro_abertura]
+    condicoes.append(f"TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= {limite_dt_sql}")
+
+# Filtro somente celular (9 dígitos começando com 9 após DDD)
+if somente_celular:
+    condicoes.append("REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$')")
+
+# Define cláusula ORDER BY
+if ordenacao_escolhida == "Mais Recentes Primeiro":
+    clausula_order = "TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') DESC NULLS LAST, nome_exibicao"
+elif ordenacao_escolhida == "Empresa (A-Z)":
+    clausula_order = "nome_exibicao"
+else:
+    clausula_order = "endereco, nome_exibicao"
 
 cnpjs_contatados_lista = df_contatos["cnpj"].dropna().unique().tolist()
 hoje_date = date.today()
@@ -791,16 +832,16 @@ with aba_operacao:
             socio_administrador AS "Sócio-Administrador",
             telefone_contato AS "Telefone",
             endereco AS "Endereço Completo",
+            data_abertura AS "Abertura",
             atividade_principal AS "Atividade Principal",
             classificacao AS "Porte / Regime",
             natureza_juridica AS "Natureza Jurídica",
-            data_abertura AS "Data de Abertura",
             capital_social AS "Capital Social",
             bairro AS "Bairro",
             cidade AS "Município"
         FROM '{ARQUIVO_PARQUET}'
         WHERE {clausula_tabela}
-        ORDER BY endereco, nome_exibicao
+        ORDER BY {clausula_order}
         LIMIT 1000
     """, params).df()
 
@@ -830,7 +871,7 @@ with aba_operacao:
         df_previa.insert(4, "Retorno", df_previa["CNPJ"].map(mapa_retorno).fillna("-"))
         df_previa.insert(5, "Obs.", df_previa["CNPJ"].map(mapa_obs).fillna(""))
         col_cnpj = df_previa.pop("CNPJ")
-        df_previa.insert(7, "CNPJ", col_cnpj)
+        df_previa.insert(8, "CNPJ", col_cnpj)
 
     col_tabela, col_atendimento = st.columns([1.45, 1])
 
@@ -841,7 +882,7 @@ with aba_operacao:
         evento_tabela = st.dataframe(
             df_previa,
             use_container_width=True,
-            height=400,
+            height=420,
             hide_index=True,
             on_select="rerun",
             selection_mode="single-row",
@@ -855,6 +896,7 @@ with aba_operacao:
                 "Sócio-Administrador": st.column_config.TextColumn("Sócio", width="medium"),
                 "Telefone": st.column_config.TextColumn("Telefone", width="small"),
                 "Endereço Completo": st.column_config.TextColumn("Endereço", width="large"),
+                "Abertura": st.column_config.TextColumn("Abertura", width="small"),
             }
         )
 
@@ -954,7 +996,8 @@ with aba_operacao:
                         <span>{linha_cliente['Empresa']}</span>
                     </div>
                     <div style="font-size: 12px; color: #64748B; margin-bottom: 10px; padding-left: 24px;">
-                        CNPJ: <b>{linha_cliente['CNPJ']}</b> &nbsp;|&nbsp; {info_ultimo_contato}
+                        CNPJ: <b>{linha_cliente['CNPJ']}</b> &nbsp;|&nbsp; Abertura: <b>{linha_cliente['Abertura']}</b><br>
+                        {info_ultimo_contato}
                     </div>
                     <div class="lead-info-row">
                         {SVG_USER}
@@ -979,6 +1022,38 @@ with aba_operacao:
                 </div>
                 """
                 st.markdown(cartao_html, unsafe_allow_html=True)
+
+            # --- RADAR DE GRUPO ECONÔMICO / OUTRAS EMPRESAS DO MESMO SÓCIO OU RAIZ CNPJ ---
+            socio_limpo = str(linha_cliente["Sócio-Administrador"]).replace(".", "").strip()
+            raiz_cnpj = str(cnpj_atual_form).split("/")[0].strip()
+
+            cond_grupo = []
+            params_grupo = [cnpj_atual_form]
+            if len(raiz_cnpj) >= 8:
+                cond_grupo.append("SPLIT_PART(cnpj, '/', 1) = ?")
+                params_grupo.append(raiz_cnpj)
+            if socio_limpo and "não" not in socio_limpo.lower() and len(socio_limpo) >= 5:
+                cond_grupo.append("REPLACE(socio_administrador, '.', '') = ?")
+                params_grupo.append(socio_limpo)
+
+            if cond_grupo:
+                df_grupo = con.execute(f"""
+                    SELECT
+                        cnpj AS "CNPJ",
+                        nome_exibicao AS "Empresa",
+                        bairro AS "Bairro",
+                        cidade AS "Município",
+                        telefone_contato AS "Telefone",
+                        classificacao AS "Porte"
+                    FROM '{ARQUIVO_PARQUET}'
+                    WHERE cnpj != ? AND ({' OR '.join(cond_grupo)})
+                    LIMIT 25
+                """, params_grupo).df()
+
+                if not df_grupo.empty:
+                    with st.expander(f"Grupo Econômico / Sócio: +{len(df_grupo)} empresa(s) no RJ", expanded=False):
+                        st.caption("Outras empresas ativas vinculadas ao mesmo sócio-administrador ou raiz de CNPJ:")
+                        st.dataframe(df_grupo, use_container_width=True, hide_index=True)
 
             with st.form(key=f"form_contato_{cnpj_atual_form}"):
                 status_escolhido = st.selectbox(
@@ -1085,7 +1160,7 @@ with aba_relatorios:
                         data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
                         bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
                     FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
-                    ORDER BY endereco, nome_exibicao
+                    ORDER BY {clausula_order}
                 """, params).df()
                 if not df_contatos.empty:
                     df_exp = df_exp.merge(
@@ -1115,7 +1190,7 @@ with aba_relatorios:
                             data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
                             bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
                         FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
-                        ORDER BY endereco, nome_exibicao
+                        ORDER BY {clausula_order}
                     """, params).df()
                     if not df_contatos.empty:
                         df_exp = df_exp.merge(
