@@ -242,3 +242,8 @@ def salvar_tarefa_usuario(
         .execute()
     )
     return bool(res.data)
+
+def remover_tarefa_usuario(user_id: str, cnpj: str) -> bool:
+    supabase = get_supabase()
+    res = supabase.table("tarefas_leads").delete().eq("user_id", user_id).eq("cnpj", cnpj.strip()).execute()
+    return True
