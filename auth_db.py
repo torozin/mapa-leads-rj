@@ -1,8 +1,7 @@
 import re
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timezone
 import streamlit as st
 from supabase import create_client, Client
-
 
 
 def get_supabase() -> Client:
@@ -11,199 +10,253 @@ def get_supabase() -> Client:
     return create_client(url, key)
 
 
-def limpar_numeros(valor: str) -> str:
-    return re.sub(r"\D", "", str(valor or ""))
+def limpar_numeros(texto: str) -> str:
+    return re.sub(r"\D", "", str(texto or ""))
 
 
 def validar_cpf(cpf: str) -> bool:
     cpf = limpar_numeros(cpf)
     if len(cpf) != 11 or cpf == cpf[0] * 11:
         return False
-
     soma1 = sum(int(cpf[i]) * (10 - i) for i in range(9))
-    digito1 = (soma1 * 10 % 11) % 10
-
+    dig1 = (soma1 * 10) % 11
+    dig1 = 0 if dig1 == 10 else dig1
     soma2 = sum(int(cpf[i]) * (11 - i) for i in range(10))
-    digito2 = (soma2 * 10 % 11) % 10
-
-    return cpf[-2:] == f"{digito1}{digito2}"
+    dig2 = (soma2 * 10) % 11
+    dig2 = 0 if dig2 == 10 else dig2
+    return cpf[-2:] == f"{dig1}{dig2}"
 
 
 def validar_cnpj(cnpj: str) -> bool:
     cnpj = limpar_numeros(cnpj)
     if len(cnpj) != 14 or cnpj == cnpj[0] * 14:
         return False
-
     pesos1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
     soma1 = sum(int(cnpj[i]) * pesos1[i] for i in range(12))
     resto1 = soma1 % 11
-    digito1 = 0 if resto1 < 2 else 11 - resto1
-
+    dig1 = 0 if resto1 < 2 else 11 - resto1
     pesos2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
     soma2 = sum(int(cnpj[i]) * pesos2[i] for i in range(13))
     resto2 = soma2 % 11
-    digito2 = 0 if resto2 < 2 else 11 - resto2
+    dig2 = 0 if resto2 < 2 else 11 - resto2
+    return cnpj[-2:] == f"{dig1}{dig2}"
 
-    return cnpj[-2:] == f"{digito1}{digito2}"
 
-
-def validar_cpf_ou_cnpj(documento: str) -> tuple[bool, str]:
-    doc_limpo = limpar_numeros(documento)
-    if len(doc_limpo) == 11:
-        return (validar_cpf(doc_limpo), doc_limpo)
-    if len(doc_limpo) == 14:
-        return (validar_cnpj(doc_limpo), doc_limpo)
-    return (False, doc_limpo)
+def validar_cpf_ou_cnpj(doc: str) -> tuple[bool, str]:
+    num = limpar_numeros(doc)
+    if len(num) == 11:
+        return (True, num) if validar_cpf(num) else (False, "CPF inválido.")
+    elif len(num) == 14:
+        return (True, num) if validar_cnpj(num) else (False, "CNPJ inválido.")
+    return False, "Informe um CPF (11 dígitos) ou CNPJ (14 dígitos) válido."
 
 
 def validar_formato_email(email: str) -> bool:
     padrao = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
-    return bool(re.match(padrao, email.strip()))
+    return bool(re.match(padrao, str(email or "").strip()))
 
 
-def cadastrar_usuario(
-    nome: str, email: str, cpf_cnpj: str, whatsapp: str, senha: str
-) -> tuple[bool, str]:
+def cadastrar_usuario(nome: str, email: str, cpf_cnpj: str, whatsapp: str, senha: str) -> tuple[bool, str]:
     supabase = get_supabase()
-    email_limpo = email.strip().lower()
+    nome_limpo = str(nome or "").strip()
+    email_limpo = str(email or "").strip().lower()
     whats_limpo = limpar_numeros(whatsapp)
 
+    if len(nome_limpo) < 3:
+        return False, "Informe seu nome completo ou razão social."
     if not validar_formato_email(email_limpo):
         return False, "Informe um endereço de e-mail válido."
+    ok_doc, doc_ou_erro = validar_cpf_ou_cnpj(cpf_cnpj)
+    if not ok_doc:
+        return False, doc_ou_erro
+    if len(whats_limpo) < 10 or len(whats_limpo) > 13:
+        return False, "Informe um número de WhatsApp válido com DDD."
+    if len(str(senha or "")) < 6:
+        return False, "A senha deve ter no mínimo 6 caracteres."
 
-    doc_valido, doc_limpo = validar_cpf_ou_cnpj(cpf_cnpj)
-    if not doc_valido:
-        return False, "CPF ou CNPJ inválido. Verifique os números digitados."
-
-    if len(whats_limpo) < 10:
-        return False, "Informe um WhatsApp válido com DDD."
-
-    if len(senha) < 6:
-        return False, "A senha deve ter pelo menos 6 caracteres."
-
-    # 1. Garante que o CPF/CNPJ nunca foi usado em outra conta grátis
     doc_existente = (
         supabase.table("perfis_usuarios")
         .select("id")
-        .eq("cpf_cnpj", doc_limpo)
+        .eq("cpf_cnpj", doc_ou_erro)
         .execute()
     )
     if doc_existente.data:
-        return False, "Este CPF/CNPJ já possui cadastro na plataforma."
+        return False, "Este CPF ou CNPJ já possui uma conta cadastrada no Torozin."
 
-    # 2. Cria o usuário no Supabase Auth (envia e-mail de confirmação automaticamente)
+    email_existente = (
+        supabase.table("perfis_usuarios")
+        .select("id")
+        .eq("email", email_limpo)
+        .execute()
+    )
+    if email_existente.data:
+        return False, "Este e-mail já está cadastrado. Tente entrar ou recuperar sua senha."
+
     try:
-        auth_res = supabase.auth.sign_up(
+        res_auth = supabase.auth.sign_up(
             {
                 "email": email_limpo,
                 "password": senha,
                 "options": {
-                    "data": {
-                        "nome": nome.strip(),
-                        "cpf_cnpj": doc_limpo,
-                        "whatsapp": whats_limpo,
-                    }
+                    "email_redirect_to": "https://mapa-leads-rj-torozin.streamlit.app/"
                 },
             }
         )
+        if not res_auth.user:
+            return False, "Não foi possível criar o usuário. Tente novamente."
+
+        supabase.table("perfis_usuarios").insert(
+            {
+                "id": res_auth.user.id,
+                "nome": nome_limpo,
+                "email": email_limpo,
+                "cpf_cnpj": doc_ou_erro,
+                "whatsapp": whats_limpo,
+                "plano": "free_trial",
+                "status_assinatura": "trial",
+            }
+        ).execute()
+
+        return (
+            True,
+            "Cadastro realizado! Enviamos um link de confirmação para o seu e-mail. "
+            "Clique nele para ativar seus 7 dias grátis.",
+        )
     except Exception as e:
         msg_erro = str(e).lower()
-        if "already registered" in msg_erro or "user already exists" in msg_erro:
-            return False, "Este e-mail já está cadastrado. Verifique sua caixa de entrada ou faça login."
-        return False, f"Erro ao cadastrar: {e}"
-
-    if not auth_res.user:
-        return False, "Não foi possível concluir o cadastro. Verifique os dados."
-
-    # 3. Grava o perfil comercial com 7 dias de teste gratuito
-    agora = datetime.now(timezone.utc)
-    validade_trial = agora + timedelta(days=7)
-
-    novo_perfil = {
-        "id": auth_res.user.id,
-        "nome": nome.strip(),
-        "email": email_limpo,
-        "cpf_cnpj": doc_limpo,
-        "whatsapp": whats_limpo,
-        "plano": "free_trial",
-        "status_assinatura": "trial",
-        "data_cadastro": agora.isoformat(),
-        "validade_acesso": validade_trial.isoformat(),
-    }
-
-    supabase.table("perfis_usuarios").insert(novo_perfil).execute()
-
-    return (
-        True,
-        "Cadastro criado! Enviamos um link de confirmação para o seu e-mail. "
-        "Clique no link recebido antes de fazer seu primeiro login.",
-    )
+        if "already registered" in msg_erro or "already exists" in msg_erro:
+            return False, "Este e-mail já está registrado. Verifique sua caixa de entrada ou redefina a senha."
+        return False, f"Erro ao concluir cadastro: {e}"
 
 
 def autenticar_usuario(email: str, senha: str) -> tuple[bool, dict | str]:
     supabase = get_supabase()
-    email_limpo = email.strip().lower()
+    email_limpo = str(email or "").strip().lower()
 
     try:
-        auth_res = supabase.auth.sign_in_with_password(
+        res_auth = supabase.auth.sign_in_with_password(
             {"email": email_limpo, "password": senha}
         )
+        if not res_auth.user:
+            return False, "E-mail ou senha inválidos."
+
+        # Instancia cliente limpo com a chave do backend para ler o perfil sem bloqueio de sessão
+        sb_admin = get_supabase()
+        perfil_res = (
+            sb_admin.table("perfis_usuarios")
+            .select("*")
+            .eq("id", res_auth.user.id)
+            .execute()
+        )
+        if not perfil_res.data:
+            return False, "Perfil de usuário não encontrado. Entre em contato com o suporte."
+
+        perfil = perfil_res.data[0]
+        return True, verificar_status_acesso(perfil)
     except Exception as e:
         msg_erro = str(e).lower()
         if "email not confirmed" in msg_erro:
-            return (
-                False,
-                "Seu e-mail ainda não foi confirmado. Verifique sua caixa de entrada (e spam) e clique no link de ativação.",
-            )
-        return False, "E-mail ou senha incorretos."
-
-    if not auth_res.user:
-        return False, "E-mail ou senha incorretos."
-
-    perfil_res = (
-        supabase.table("perfis_usuarios")
-        .select("*")
-        .eq("id", auth_res.user.id)
-        .execute()
-    )
-
-    if not perfil_res.data:
-        return False, "Perfil de usuário não encontrado. Entre em contato com o suporte."
-
-    return True, verificar_status_acesso(perfil_res.data[0])
+            return False, "Seu e-mail ainda não foi confirmado. Clique no link enviado para sua caixa de entrada."
+        if "invalid login credentials" in msg_erro:
+            return False, "E-mail ou senha incorretos."
+        return False, f"Falha ao autenticar: {e}"
 
 
 def reenviar_email_confirmacao(email: str) -> tuple[bool, str]:
     supabase = get_supabase()
+    email_limpo = str(email or "").strip().lower()
+    if not validar_formato_email(email_limpo):
+        return False, "Informe um e-mail válido."
     try:
-        supabase.auth.resend({"type": "signup", "email": email.strip().lower()})
-        return True, "Novo link de confirmação enviado! Confira sua caixa de entrada e spam."
+        supabase.auth.resend(
+            {
+                "type": "signup",
+                "email": email_limpo,
+                "options": {
+                    "email_redirect_to": "https://mapa-leads-rj-torozin.streamlit.app/"
+                },
+            }
+        )
+        return True, "Novo e-mail de confirmação enviado! Verifique sua caixa de entrada e spam."
     except Exception:
-        return False, "Não foi possível reenviar agora. Aguarde alguns instantes e tente novamente."
+        return False, "Não foi possível reenviar agora. Aguarde 1 minuto e tente novamente."
 
 
-def verificar_status_acesso(usuario: dict) -> dict:
-    agora = datetime.now(timezone.utc)
-    validade = datetime.fromisoformat(usuario["validade_acesso"].replace("Z", "+00:00"))
-    dias_restantes = max(0, (validade - agora).days)
+def solicitar_recuperacao_senha(email: str) -> tuple[bool, str]:
+    supabase = get_supabase()
+    email_limpo = str(email or "").strip().lower()
 
-    acesso_liberado = agora <= validade and usuario["plano"] in ("free_trial", "pro")
-    pode_exportar = acesso_liberado and (usuario["plano"] == "pro")
+    if not validar_formato_email(email_limpo):
+        return False, "Informe um endereço de e-mail válido."
 
-    if not acesso_liberado and usuario["plano"] == "free_trial":
-        supabase = get_supabase()
-        supabase.table("perfis_usuarios").update({"plano": "expirado"}).eq("id", usuario["id"]).execute()
-        usuario["plano"] = "expirado"
+    try:
+        supabase.auth.reset_password_for_email(
+            email_limpo,
+            options={"redirect_to": "https://mapa-leads-rj-torozin.streamlit.app/"},
+        )
+        return (
+            True,
+            "Se este e-mail estiver cadastrado, enviamos um link de recuperação. "
+            "Verifique sua caixa de entrada e spam.",
+        )
+    except Exception:
+        return False, "Não foi possível enviar o e-mail agora. Aguarde alguns instantes e tente novamente."
 
-    usuario["acesso_liberado"] = acesso_liberado
-    usuario["pode_exportar"] = pode_exportar
-    usuario["dias_restantes"] = dias_restantes
-    return usuario
+
+def concluir_redefinicao_senha(
+    codigo_ou_token: str, nova_senha: str, eh_pkce_code: bool = True
+) -> tuple[bool, str]:
+    if len(str(nova_senha or "")) < 6:
+        return False, "A nova senha deve ter pelo menos 6 caracteres."
+
+    supabase = get_supabase()
+    try:
+        if eh_pkce_code:
+            res = supabase.auth.exchange_code_for_session({"auth_code": codigo_ou_token})
+        else:
+            res = supabase.auth.verify_otp(
+                {"token_hash": codigo_ou_token, "type": "recovery"}
+            )
+
+        if not res.user:
+            return False, "Link de recuperação inválido ou expirado. Solicite um novo."
+
+        supabase.auth.update_user({"password": nova_senha})
+        return True, "Senha redefinida com sucesso! Você já pode entrar com sua nova senha."
+    except Exception:
+        return False, "Link expirado ou já utilizado. Solicite uma nova recuperação de senha."
 
 
-# ==============================================================================
-# CONTROLE DE TAREFAS ISOLADO POR USUÁRIO
-# ==============================================================================
+def verificar_status_acesso(perfil: dict) -> dict:
+    plano = str(perfil.get("plano", "free_trial")).lower()
+    status_ass = str(perfil.get("status_assinatura", "trial")).lower()
+    validade_str = perfil.get("validade_acesso")
+
+    dias_restantes = 0
+    acesso_liberado = False
+    pode_exportar = False
+
+    if plano == "pro" and status_ass == "active":
+        acesso_liberado = True
+        pode_exportar = True
+        dias_restantes = 999
+    elif validade_str:
+        try:
+            dt_val = datetime.fromisoformat(str(validade_str).replace("Z", "+00:00"))
+            agora = datetime.now(timezone.utc)
+            delta = dt_val - agora
+            if delta.total_seconds() > 0:
+                acesso_liberado = True
+                dias_restantes = max(1, delta.days + (1 if delta.seconds > 0 else 0))
+        except Exception:
+            acesso_liberado = False
+
+    perfil_atualizado = dict(perfil)
+    perfil_atualizado["acesso_liberado"] = acesso_liberado
+    perfil_atualizado["pode_exportar"] = pode_exportar
+    perfil_atualizado["dias_restantes"] = dias_restantes
+    return perfil_atualizado
+
 
 def listar_tarefas_usuario(user_id: str) -> list[dict]:
     supabase = get_supabase()
@@ -224,26 +277,28 @@ def salvar_tarefa_usuario(
     status_contato: str,
     data_retorno: str | None,
     observacao: str,
-) -> bool:
+):
     supabase = get_supabase()
     payload = {
         "user_id": user_id,
-        "cnpj": cnpj.strip(),
-        "nome_empresa": nome_empresa.strip(),
-        "status_contato": status_contato,
-        "data_retorno": data_retorno if data_retorno else None,
-        "observacao": observacao.strip(),
+        "cnpj": str(cnpj).strip(),
+        "nome_empresa": str(nome_empresa).strip(),
+        "status_contato": str(status_contato).strip(),
+        "data_retorno": data_retorno,
+        "observacao": str(observacao or "").strip(),
         "atualizado_em": datetime.now(timezone.utc).isoformat(),
     }
+    supabase.table("tarefas_leads").upsert(
+        payload, on_conflict="user_id,cnpj"
+    ).execute()
 
-    res = (
+
+def remover_tarefa_usuario(user_id: str, cnpj: str):
+    supabase = get_supabase()
+    (
         supabase.table("tarefas_leads")
-        .upsert(payload, on_conflict="user_id,cnpj")
+        .delete()
+        .eq("user_id", user_id)
+        .eq("cnpj", str(cnpj).strip())
         .execute()
     )
-    return bool(res.data)
-
-def remover_tarefa_usuario(user_id: str, cnpj: str) -> bool:
-    supabase = get_supabase()
-    res = supabase.table("tarefas_leads").delete().eq("user_id", user_id).eq("cnpj", cnpj.strip()).execute()
-    return True
