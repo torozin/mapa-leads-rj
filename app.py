@@ -41,7 +41,7 @@ SVG_PHONE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 2
 SVG_BRIEFCASE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>"""
 SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>"""
 
-  st.markdown("""
+st.markdown("""
 <style>
     /* Fundo com trilha natural de pegadas vindo do canto inferior direito e parando atrás do quadro de login */
     .stApp {
