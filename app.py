@@ -753,7 +753,6 @@ elif filtro_grupo_economico == "Sócio-Administrador com 2+ Empresas (Multi-CNPJ
 elif filtro_grupo_economico == "Ambos (Raiz CNPJ ou Sócio Multi-CNPJ)":
     condicoes.append(f"({cond_raiz_multi} OR {cond_socio_multi})")
 
-cnpjs_contatados_lista = df_contatos["cnpj"].dropna().unique().tolist()
 hoje_date = date.today()
 
 def retorno_vencido_ou_hoje(dt_str: str) -> bool:
@@ -765,9 +764,14 @@ def retorno_vencido_ou_hoje(dt_str: str) -> bool:
     except ValueError:
         return False
 
-cnpjs_retorno_pendente = df_contatos[
-    df_contatos["data_retorno"].apply(retorno_vencido_ou_hoje)
-]["cnpj"].dropna().unique().tolist()
+if not df_contatos.empty:
+    cnpjs_contatados_lista = df_contatos["cnpj"].dropna().unique().tolist()
+    cnpjs_retorno_pendente = df_contatos[
+        df_contatos["data_retorno"].apply(retorno_vencido_ou_hoje)
+    ]["cnpj"].dropna().unique().tolist()
+else:
+    cnpjs_contatados_lista = []
+    cnpjs_retorno_pendente = []
 
 if filtro_contato == "Apenas Já Contatados":
     if cnpjs_contatados_lista:
