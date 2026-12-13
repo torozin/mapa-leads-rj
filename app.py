@@ -41,52 +41,113 @@ SVG_PHONE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 2
 SVG_BRIEFCASE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>"""
 SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>"""
 
-st.markdown("""
+  st.markdown("""
 <style>
-    /* Fundo geral suave com trilha de pegadas do Torozin no canto inferior direito */
+    /* Fundo com trilha natural de pegadas vindo do canto inferior direito e parando atrás do quadro de login */
     .stApp {
-        background-color: #F0F4F8;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360' viewBox='0 0 360 360'%3E%3Cg fill='%23CBD5E1' fill-opacity='0.55'%3E%3Cg transform='translate(285, 315) rotate(-32)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3Cg transform='translate(230, 265) rotate(-38)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3Cg transform='translate(255, 200) rotate(-28)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3Cg transform='translate(195, 155) rotate(-36)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3Cg transform='translate(215, 90) rotate(-25)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+        background-color: #EEF3F8;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 900' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='%2394A3B8' fill-opacity='0.38'%3E%3Cg transform='translate(1330, 845) rotate(-40)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1225, 795) rotate(-48)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1165, 705) rotate(-36)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1055, 655) rotate(-45)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(995, 565) rotate(-35)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(895, 515) rotate(-44)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
         background-repeat: no-repeat;
-        background-position: right 24px bottom 16px;
-        background-size: 360px 360px;
+        background-position: right bottom;
+        background-size: cover;
+        background-attachment: fixed;
     }
 
-    /* Quadro de Login mais quadrado e centralizado */
-    .login-box-wrapper {
-        max-width: 470px;
-        margin: 0 auto;
-    }
+    /* Mascote Torozin bem maior apoiado na borda superior do quadro */
     .torozin-mascote-topo {
         display: flex;
         justify-content: center;
-        margin-bottom: -18px;
+        margin-top: 0px;
+        margin-bottom: -28px;
+        position: relative;
+        z-index: 20;
+    }
+    .torozin-mascote-topo img {
+        width: 280px;
+        max-width: 82%;
+        height: auto;
+        mix-blend-mode: multiply;
+        filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.16));
+    }
+
+    /* Cartão branco sólido que cobre as pegadas atrás dele */
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        background-color: #FFFFFF !important;
+        border-radius: 14px !important;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.10) !important;
         position: relative;
         z-index: 10;
     }
-    .torozin-mascote-topo img {
-        width: 175px;
-        height: auto;
-        mix-blend-mode: multiply;
-        filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.12));
+    div[data-testid="stVerticalBlockBorderWrapper"] > div {
+        background-color: #FFFFFF !important;
+        border-radius: 14px !important;
     }
 
-    /* Destaque contrastante exclusivo para a 2ª Aba ("Criar Conta Grátis") */
-    .login-box-wrapper button[data-baseweb="tab"]:nth-child(2) {
-        background-color: #FFF1F2 !important;
-        color: #E11D48 !important;
-        border: 1.5px solid #FDA4AF !important;
-        font-weight: 700 !important;
+    /* Botões das Abas com destaque forte (Entrar vs Criar Conta Grátis) */
+    [data-testid="stTabs"] [data-baseweb="tab-list"] {
+        background-color: #E2E8F0 !important;
+        padding: 6px !important;
+        border-radius: 12px !important;
+        border: 1px solid #CBD5E1 !important;
+        gap: 8px !important;
+        margin-bottom: 14px !important;
     }
-    .login-box-wrapper button[data-baseweb="tab"]:nth-child(2):hover {
+    [data-testid="stTabs"] button[data-baseweb="tab"] {
+        flex: 1 1 0% !important;
+        justify-content: center !important;
+        background-color: #FFFFFF !important;
+        color: #1E293B !important;
+        border-radius: 9px !important;
+        padding: 12px 14px !important;
+        border: 1.5px solid #CBD5E1 !important;
+        box-shadow: 0 2px 4px rgba(15, 23, 42, 0.08) !important;
+        transition: all 0.15s ease-in-out !important;
+    }
+    [data-testid="stTabs"] button[data-baseweb="tab"] p {
+        font-size: 14.5px !important;
+        font-weight: 700 !important;
+        margin: 0 !important;
+    }
+    [data-testid="stTabs"] button[data-baseweb="tab"]:hover {
+        border-color: #0F62FE !important;
+        color: #0F62FE !important;
+    }
+    [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] {
+        background-color: #0F62FE !important;
+        color: #FFFFFF !important;
+        border-color: #0F62FE !important;
+        box-shadow: 0 4px 10px rgba(15, 98, 254, 0.35) !important;
+    }
+    [data-testid="stTabs"] button[data-baseweb="tab"][aria-selected="true"] p {
+        color: #FFFFFF !important;
+    }
+
+    /* Destaque exclusivo em Vermelho-Coral para a aba "Criar Conta Grátis (7 dias)" */
+    [data-testid="stTabs"] [data-baseweb="tab-list"]:has(button[data-baseweb="tab"]:nth-child(2):last-child) button[data-baseweb="tab"]:nth-child(2) {
         background-color: #FFE4E6 !important;
         color: #BE123C !important;
+        border: 1.5px solid #FB7185 !important;
     }
-    .login-box-wrapper button[data-baseweb="tab"]:nth-child(2)[aria-selected="true"] {
+    [data-testid="stTabs"] [data-baseweb="tab-list"]:has(button[data-baseweb="tab"]:nth-child(2):last-child) button[data-baseweb="tab"]:nth-child(2) p {
+        color: #BE123C !important;
+    }
+    [data-testid="stTabs"] [data-baseweb="tab-list"]:has(button[data-baseweb="tab"]:nth-child(2):last-child) button[data-baseweb="tab"]:nth-child(2):hover {
+        background-color: #FECDD3 !important;
+        border-color: #E11D48 !important;
+    }
+    [data-testid="stTabs"] [data-baseweb="tab-list"]:has(button[data-baseweb="tab"]:nth-child(2):last-child) button[data-baseweb="tab"]:nth-child(2)[aria-selected="true"] {
         background-color: #E11D48 !important;
         color: #FFFFFF !important;
-        border: 1.5px solid #E11D48 !important;
-        box-shadow: 0 3px 10px rgba(225, 29, 72, 0.35) !important;
+        border-color: #E11D48 !important;
+        box-shadow: 0 4px 12px rgba(225, 29, 72, 0.4) !important;
+    }
+    [data-testid="stTabs"] [data-baseweb="tab-list"]:has(button[data-baseweb="tab"]:nth-child(2):last-child) button[data-baseweb="tab"]:nth-child(2)[aria-selected="true"] p {
+        color: #FFFFFF !important;
+    }
+
+    [data-testid="stTabs"] [data-baseweb="tab-highlight"],
+    [data-testid="stTabs"] [data-baseweb="tab-border"] {
+        display: none !important;
     }
 
     /* Link clicável do WhatsApp no rodapé do login */
@@ -94,15 +155,16 @@ st.markdown("""
         display: inline-flex;
         align-items: center;
         justify-content: center;
-        gap: 6px;
+        gap: 7px;
         color: #15803D !important;
         background-color: #DCFCE7;
-        border: 1px solid #86EFAC;
-        padding: 6px 14px;
+        border: 1.5px solid #4ADE80;
+        padding: 7px 16px;
         border-radius: 999px;
         font-weight: 700;
-        font-size: 13.5px;
+        font-size: 14px;
         text-decoration: none !important;
+        box-shadow: 0 1px 3px rgba(22, 163, 74, 0.15);
         transition: all 0.15s ease-in-out;
     }
     .wpp-suporte-link:hover {
@@ -121,52 +183,14 @@ st.markdown("""
         box-shadow: 0 1px 3px rgba(0,0,0,0.05);
     }
 
-    /* Cartões com borda (filtros e resumo do cliente) */
-    div[data-testid="stVerticalBlockBorderWrapper"] > div {
-        background-color: #FFFFFF;
-        border-radius: 10px;
-    }
-
-    /* Barra de Abas com maior destaque visual */
-    div[data-baseweb="tab-list"] {
-        background-color: #FFFFFF;
-        padding: 8px;
-        border-radius: 10px;
-        border: 1px solid #CBD5E1;
-        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
-        gap: 8px;
-        margin-bottom: 12px;
-    }
-    button[data-baseweb="tab"] {
-        background-color: #F1F5F9 !important;
-        color: #334155 !important;
-        border-radius: 8px !important;
-        padding: 12px 20px !important;
-        font-size: 15px !important;
-        font-weight: 600 !important;
-        border: 1px solid transparent !important;
-        transition: all 0.15s ease-in-out;
-    }
-    button[data-baseweb="tab"]:hover {
-        background-color: #E2E8F0 !important;
-        color: #0F172A !important;
-    }
-    button[data-baseweb="tab"][aria-selected="true"] {
-        background-color: #0F62FE !important;
-        color: #FFFFFF !important;
-        box-shadow: 0 2px 6px rgba(15, 98, 254, 0.35) !important;
-    }
-    div[data-baseweb="tab-highlight"] {
-        display: none !important;
-    }
-
     /* Botões nativos principais */
     div.stButton > button, div.stFormSubmitButton > button {
         background-color: #0F62FE;
         color: #FFFFFF;
         border: none;
-        border-radius: 6px;
-        font-weight: 600;
+        border-radius: 8px;
+        font-weight: 700;
+        padding: 10px 16px;
     }
     div.stButton > button:hover, div.stFormSubmitButton > button:hover {
         background-color: #0353E9;
@@ -248,6 +272,7 @@ st.markdown("""
     }
 </style>
 """, unsafe_allow_html=True)
+
 
 # --- INICIALIZAÇÃO DE ESTADOS DA SESSÃO ---
 if "usuario" not in st.session_state:
