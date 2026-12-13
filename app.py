@@ -319,6 +319,18 @@ st.markdown("""
         margin-top: 2px;
         color: #475569;
     }
+/* Bloqueia o botão nativo de Download CSV da barra flutuante do st.dataframe */
+    [data-testid="stElementToolbar"] button[aria-label*="Download"],
+    [data-testid="stElementToolbar"] button[aria-label*="download"],
+    [data-testid="stElementToolbar"] button[aria-label*="Baixar"],
+    [data-testid="stElementToolbar"] button[title*="Download"],
+    [data-testid="stElementToolbar"] button[title*="download"],
+    [data-testid="stElementToolbar"] button[title*="Baixar"],
+    [data-testid="stElementToolbar"] > div:first-child button:nth-child(2) {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -1364,7 +1376,7 @@ with aba_operacao:
         FROM '{ARQUIVO_PARQUET}'
         WHERE {clausula_tabela}
         ORDER BY {clausula_order}
-        LIMIT 1000
+        LIMIT 100
     """, params)
 
     if not df_previa.empty:
