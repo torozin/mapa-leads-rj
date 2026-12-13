@@ -14,6 +14,7 @@ import folium
 from streamlit_folium import st_folium
 
 from auth_db import (
+    get_supabase,
     cadastrar_usuario,
     autenticar_usuario,
     reenviar_email_confirmacao,
@@ -23,6 +24,12 @@ from auth_db import (
     listar_tarefas_usuario,
     salvar_tarefa_usuario,
     remover_tarefa_usuario,
+)
+from pagamentos_gateway import (
+    VALOR_MENSAL_PRO,
+    iniciar_assinatura_pro,
+    cancelar_assinatura_mantendo_vigencia,
+    listar_pagamentos_usuario,
 )
 
 st.set_page_config(page_title="TOROZIN - Prospecção de Leads RJ", layout="wide")
@@ -282,6 +289,102 @@ if "gps_lat" in st.query_params and "gps_lon" in st.query_params:
     except ValueError:
         pass
 
+
+def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str = "sub"):
+    """Componente reutilizável de assinatura (Cartão, Pix e DCC) e cancelamento mantendo vigência."""
+    c_info1, c_info2, c_info3 = st.columns(3)
+    c_info1.metric(
+        "Plano Atual",
+        "TOROZIN PRO" if perfil_usuario.get("pode_exportar") else "FREE TRIAL / EXPIRADO",
+    )
+    c_info2.metric(
+        "Vigência do Acesso até",
+        perfil_usuario.get("data_fim_fmt", "-"),
+    )
+    c_info3.metric(
+        "Status da Renovação",
+        "Automática Ativa" if perfil_usuario.get("renovacao_automatica") else "Cancelada / Sem Renovação",
+    )
+
+    st.divider()
+
+    # Caso o usuário NÃO tenha renovação automática ativa -> exibe opções de contratação (Cartão, Pix, DCC)
+    if not perfil_usuario.get("renovacao_automatica"):
+        st.markdown(f"### Assinar Plano PRO — **R$ {VALOR_MENSAL_PRO:,.2f}/mês**".replace(".", ","))
+        st.write(
+            "Libere imediatamente a **exportação ilimitada em CSV e Excel**, mapa completo e abordagem direta no WhatsApp "
+            "para mais de 2,29 milhões de empresas no Rio de Janeiro."
+        )
+
+        modalidade_ui = st.radio(
+            "Escolha a forma de pagamento:",
+            options=["CREDIT_CARD", "PIX", "DEBIT_ACCOUNT"],
+            key=f"{chave_prefixo}_modalidade",
+            format_func=lambda m: {
+                "CREDIT_CARD": "💳 Cartão de Crédito (Aprovação imediata e renovação automática)",
+                "PIX": "💠 Pix (QR Code / Copia e Cola com liberação em segundos)",
+                "DEBIT_ACCOUNT": "🏦 Débito em Conta Corrente — DCC (Autorização bancária recorrente)",
+            }[m],
+        )
+
+        c_b1, c_b2 = st.columns([1.4, 1])
+        with c_b1:
+            if st.button("Gerar Link de Pagamento Seguro", key=f"{chave_prefixo}_gerar", use_container_width=True):
+                with st.spinner("Gerando cobrança segura no gateway..."):
+                    ok_ass, dados_ass = iniciar_assinatura_pro(perfil_usuario, modalidade_ui)
+                    if ok_ass and dados_ass.get("invoice_url"):
+                        st.success("Cobrança gerada! Clique abaixo para concluir o pagamento:")
+                        st.link_button(
+                            "Abrir Tela de Pagamento (Cartão / Pix / Débito em Conta)",
+                            url=dados_ass["invoice_url"],
+                            use_container_width=True,
+                        )
+                    else:
+                        st.error(dados_ass.get("error", "Não foi possível iniciar a assinatura agora."))
+
+        with c_b2:
+            if st.button("Já paguei — Atualizar status", key=f"{chave_prefixo}_atualizar", use_container_width=True):
+                sb = get_supabase()
+                p_novo = sb.table("perfis_usuarios").select("*").eq("id", uid).single().execute().data
+                if p_novo:
+                    st.session_state["usuario"] = verificar_status_acesso(p_novo)
+                    st.rerun()
+
+    # Caso possua assinatura ativa com renovação automática -> exibe botão de cancelamento preservando o ciclo pago
+    else:
+        with st.container(border=True):
+            st.success(f"✅ Sua assinatura **Torozin PRO** está ativa via **{perfil_usuario.get('forma_pagamento', '')}**.")
+            st.write(
+                f"Caso deseje cancelar a renovação automática, você **não perde o período já pago**: "
+                f"seu acesso completo permanece ativo até **{perfil_usuario.get('data_fim_fmt', '-')}**."
+            )
+            confirmar_canc = st.checkbox(
+                "Confirmo que desejo cancelar a renovação automática da minha assinatura.",
+                key=f"{chave_prefixo}_chk_canc",
+            )
+            if st.button("Cancelar Assinatura", key=f"{chave_prefixo}_btn_canc", disabled=not confirmar_canc):
+                ok_c, msg_c = cancelar_assinatura_mantendo_vigencia(perfil_usuario)
+                if ok_c:
+                    sb = get_supabase()
+                    p_novo = sb.table("perfis_usuarios").select("*").eq("id", uid).single().execute().data
+                    if p_novo:
+                        st.session_state["usuario"] = verificar_status_acesso(p_novo)
+                    st.warning(msg_c)
+                    st.rerun()
+                else:
+                    st.error(msg_c)
+
+    st.divider()
+    st.markdown("**Histórico de Pagamentos Capturados**")
+    pags = listar_pagamentos_usuario(uid)
+    if not pags:
+        st.info("Nenhum pagamento registrado nesta conta até o momento.")
+    else:
+        df_pags = pd.DataFrame(pags)[["data_pagamento", "forma_pagamento", "valor", "status", "fim_ciclo"]]
+        df_pags.columns = ["Data Pagamento", "Modalidade", "Valor (R$)", "Status", "Acesso Válido Até"]
+        st.dataframe(df_pags, use_container_width=True, hide_index=True)
+
+
 # ==============================================================================
 # 1. TELA DE AUTENTICAÇÃO (LOGIN, CADASTRO 7 DIAS GRÁTIS & RECUPERAÇÃO DE SENHA)
 # ==============================================================================
@@ -289,7 +392,6 @@ if st.session_state["usuario"] is None:
     if "modo_auth" not in st.session_state:
         st.session_state["modo_auth"] = "entrar"
 
-    # Detecta retorno do link de recuperação de senha via URL (?code=... ou ?token_hash=...)
     code_url = st.query_params.get("code", "")
     token_recuperacao = st.query_params.get("token_hash", "")
     if code_url:
@@ -323,7 +425,6 @@ if st.session_state["usuario"] is None:
                 unsafe_allow_html=True,
             )
 
-            # TELA ESPECIAL QUANDO O USUÁRIO CLICA NO LINK DE REDEFINIÇÃO DO E-MAIL
             if st.session_state["modo_auth"] == "redefinir_senha" and st.session_state.get("token_recuperacao_ativo"):
                 st.subheader("🔑 Criar Nova Senha")
                 with st.form("form_nova_senha"):
@@ -353,7 +454,6 @@ if st.session_state["usuario"] is None:
                     st.rerun()
 
             else:
-                # Botões lado a lado (Azul = Entrar | Vermelho = Crie sua conta grátis)
                 c_btn1, c_btn2 = st.columns([1, 1.85])
                 with c_btn1:
                     if st.button("Entrar", key="btn_tab_entrar", use_container_width=True):
@@ -460,12 +560,15 @@ col_titulo, col_plano, col_sair = st.columns([4.2, 2.3, 1])
 with col_titulo:
     st.title("🐾 TOROZIN — Leads Ativos RJ")
 with col_plano:
-    if usuario["plano"] == "pro":
-        st.success(f"⭐ **{usuario['nome']}** | Plano PRO Ativo")
+    if usuario["pode_exportar"]:
+        if usuario.get("renovacao_automatica"):
+            st.success(f"⭐ **{usuario['nome']}** | Plano PRO (até {usuario.get('data_fim_fmt', '-')})")
+        else:
+            st.warning(f"⭐ **{usuario['nome']}** | PRO Cancelado (ativo até {usuario.get('data_fim_fmt', '-')})")
     elif usuario["acesso_liberado"]:
         st.info(f"⏳ **{usuario['nome']}** | Teste Grátis: **{usuario['dias_restantes']} dia(s)**")
     else:
-        st.error(f"🔒 **{usuario['nome']}** | Período Grátis Encerrado")
+        st.error(f"🔒 **{usuario['nome']}** | Acesso Expirado")
 with col_sair:
     if st.button("Sair", icon=":material/logout:", use_container_width=True):
         st.session_state["usuario"] = None
@@ -473,20 +576,15 @@ with col_sair:
             del st.session_state["df_tarefas_cache"]
         st.rerun()
 
-# Tela de bloqueio caso os 7 dias gratuitos tenham expirado
+# Tela de bloqueio caso os 7 dias gratuitos (ou a vigência paga) tenham expirado -> exibe checkout direto
 if not usuario["acesso_liberado"]:
     with st.container(border=True):
-        st.subheader("🔒 Seu período gratuito de 7 dias chegou ao fim")
+        st.subheader("🔒 Sua vigência de acesso chegou ao fim")
         st.write(
-            "Esperamos que o Torozin tenha ajudado você a farejar boas oportunidades no Rio de Janeiro! "
             "Para continuar acessando o mapa interativo, filtros avançados, radar de sócios e liberar a "
-            "**exportação ilimitada em CSV e Excel**, ative agora seu **Plano PRO**."
+            "**exportação ilimitada em CSV e Excel**, ative agora seu **Plano PRO** escolhendo Cartão, Pix ou Débito em Conta:"
         )
-        st.markdown(
-            "### Como ativar seu acesso PRO:\n"
-            "* **Fale direto no WhatsApp:** [(21) 99248-0808](https://wa.me/5521992480808?text=Ol%C3%A1%2C%20quero%20ativar%20o%20Plano%20PRO%20do%20Torozin!)\n"
-            f"* **E-mail da sua conta:** `{usuario['email']}`"
-        )
+        renderizar_checkout_pro(usuario, user_id_atual, chave_prefixo="bloqueio")
     st.stop()
 
 # ==============================================================================
@@ -1055,11 +1153,12 @@ m3.metric("Meus Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".rep
 m4.metric("Meus Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()) if not df_contatos.empty else 0:,}".replace(",", "."))
 
 # --- NAVEGAÇÃO EM ABAS ---
-aba_operacao, aba_mapa, aba_whatsapp, aba_relatorios = st.tabs([
+aba_operacao, aba_mapa, aba_whatsapp, aba_relatorios, aba_assinatura = st.tabs([
     ":material/list_alt: Lista & Atendimento",
     ":material/map: Mapa Geográfico",
     ":material/chat: Mensagem WhatsApp",
-    ":material/analytics: Exportação & Minhas Tarefas"
+    ":material/analytics: Exportação & Tarefas",
+    ":material/credit_card: Meu Plano & Assinatura"
 ])
 
 # ==============================================================================
@@ -1520,11 +1619,7 @@ with aba_relatorios:
             st.write(
                 "Durante o período de teste gratuito de 7 dias, você pode navegar livremente pelo mapa, "
                 "aplicar todos os filtros, registrar suas tarefas e abordar leads no WhatsApp. "
-                "O download de planilhas em **CSV e Excel** é liberado imediatamente ao ativar o **Plano PRO**."
-            )
-            st.markdown(
-                "📲 **Quer liberar o download agora?** Fale no WhatsApp: "
-                "[(21) 99248-0808](https://wa.me/5521992480808?text=Ol%C3%A1%2C%20quero%20liberar%20a%20exporta%C3%A7%C3%A3o%20PRO%20no%20Torozin!)"
+                "O download de planilhas em **CSV e Excel** é liberado imediatamente ao ativar o **Plano PRO** na aba **Meu Plano & Assinatura**."
             )
     else:
         LIMITE_EXPORTACAO = 50000
@@ -1623,5 +1718,12 @@ with aba_relatorios:
                 use_container_width=True,
                 hide_index=True
             )
+
+# ==============================================================================
+# ABA 5: MEU PLANO & ASSINATURA (CARTÃO, PIX, DCC E CANCELAMENTO)
+# ==============================================================================
+with aba_assinatura:
+    st.subheader("Gerenciamento da Assinatura — Torozin PRO")
+    renderizar_checkout_pro(usuario, user_id_atual, chave_prefixo="aba_plano")
 
 gc.collect()
