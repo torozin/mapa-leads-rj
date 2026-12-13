@@ -2,7 +2,7 @@ import os
 import re
 import io
 import gc
-import json
+import base64
 import urllib.request
 import urllib.parse
 from datetime import datetime, date
@@ -25,11 +25,90 @@ from auth_db import (
 
 st.set_page_config(page_title="TOROZIN - Prospecção de Leads RJ", layout="wide")
 
+
+def carregar_imagem_base64(caminho: str) -> str:
+    if os.path.exists(caminho):
+        with open(caminho, "rb") as f:
+            return base64.b64encode(f.read()).decode("utf-8")
+    return ""
+
+
+SVG_WHATSAPP = """<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824zM12 2C6.477 2 2 6.477 2 12c0 1.89.525 3.66 1.438 5.168L2 22l4.978-1.418A9.955 9.955 0 0012 22c5.523 0 10-4.477 10-10S17.523 2 12 2z"/></svg>"""
+SVG_MAPS = """<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#EA4335"/><circle cx="12" cy="9" r="2.6" fill="#FFFFFF"/></svg>"""
+SVG_EMPRESA = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></svg>"""
+SVG_USER = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>"""
+SVG_PHONE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>"""
+SVG_BRIEFCASE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>"""
+SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>"""
+
 st.markdown("""
 <style>
-    /* Fundo geral suave */
+    /* Fundo geral suave com trilha de pegadas do Torozin no canto inferior direito */
     .stApp {
         background-color: #F0F4F8;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='360' height='360' viewBox='0 0 360 360'%3E%3Cg fill='%23CBD5E1' fill-opacity='0.55'%3E%3Cg transform='translate(285, 315) rotate(-32)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3Cg transform='translate(230, 265) rotate(-38)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3Cg transform='translate(255, 200) rotate(-28)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3Cg transform='translate(195, 155) rotate(-36)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3Cg transform='translate(215, 90) rotate(-25)'%3E%3Cellipse cx='0' cy='10' rx='11' ry='9'/%3E%3Cellipse cx='-12' cy='-4' rx='4.2' ry='6'/%3E%3Cellipse cx='-4' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='5' cy='-9' rx='4.2' ry='6.5'/%3E%3Cellipse cx='12' cy='-3' rx='4.2' ry='6'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+        background-repeat: no-repeat;
+        background-position: right 24px bottom 16px;
+        background-size: 360px 360px;
+    }
+
+    /* Quadro de Login mais quadrado e centralizado */
+    .login-box-wrapper {
+        max-width: 470px;
+        margin: 0 auto;
+    }
+    .torozin-mascote-topo {
+        display: flex;
+        justify-content: center;
+        margin-bottom: -18px;
+        position: relative;
+        z-index: 10;
+    }
+    .torozin-mascote-topo img {
+        width: 175px;
+        height: auto;
+        mix-blend-mode: multiply;
+        filter: drop-shadow(0 4px 6px rgba(15, 23, 42, 0.12));
+    }
+
+    /* Destaque contrastante exclusivo para a 2ª Aba ("Criar Conta Grátis") */
+    .login-box-wrapper button[data-baseweb="tab"]:nth-child(2) {
+        background-color: #FFF1F2 !important;
+        color: #E11D48 !important;
+        border: 1.5px solid #FDA4AF !important;
+        font-weight: 700 !important;
+    }
+    .login-box-wrapper button[data-baseweb="tab"]:nth-child(2):hover {
+        background-color: #FFE4E6 !important;
+        color: #BE123C !important;
+    }
+    .login-box-wrapper button[data-baseweb="tab"]:nth-child(2)[aria-selected="true"] {
+        background-color: #E11D48 !important;
+        color: #FFFFFF !important;
+        border: 1.5px solid #E11D48 !important;
+        box-shadow: 0 3px 10px rgba(225, 29, 72, 0.35) !important;
+    }
+
+    /* Link clicável do WhatsApp no rodapé do login */
+    .wpp-suporte-link {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 6px;
+        color: #15803D !important;
+        background-color: #DCFCE7;
+        border: 1px solid #86EFAC;
+        padding: 6px 14px;
+        border-radius: 999px;
+        font-weight: 700;
+        font-size: 13.5px;
+        text-decoration: none !important;
+        transition: all 0.15s ease-in-out;
+    }
+    .wpp-suporte-link:hover {
+        background-color: #25D366;
+        color: #FFFFFF !important;
+        border-color: #25D366;
     }
 
     /* Cartões de métricas */
@@ -193,56 +272,92 @@ if "gps_lat" in st.query_params and "gps_lon" in st.query_params:
 # 1. TELA DE AUTENTICAÇÃO (LOGIN & CADASTRO COM 7 DIAS GRÁTIS)
 # ==============================================================================
 if st.session_state["usuario"] is None:
-    col_esq, col_centro, col_dir = st.columns([1, 2, 1])
+    col_esq, col_centro, col_dir = st.columns([1.15, 1.3, 1.15])
     with col_centro:
-        st.title("🐾 TOROZIN — Inteligência em Leads B2B")
-        st.caption("Farejamos mais de 2,29 milhões de CNPJs no Rio de Janeiro para você vender mais.")
+        st.markdown('<div class="login-box-wrapper">', unsafe_allow_html=True)
 
-        aba_login, aba_cadastro = st.tabs(["Entrar na Plataforma", "Criar Conta Grátis (7 dias)"])
+        # Mascote Torozin apoiado no topo do quadro de login
+        mascote_b64 = carregar_imagem_base64("torozin_login.png")
+        if mascote_b64:
+            st.markdown(
+                f'<div class="torozin-mascote-topo"><img src="data:image/png;base64,{mascote_b64}" alt="Torozin"></div>',
+                unsafe_allow_html=True,
+            )
 
-        with aba_login:
-            with st.form("form_login"):
-                email_login = st.text_input("E-mail cadastrado")
-                senha_login = st.text_input("Senha", type="password")
-                if st.form_submit_button("Acessar Plataforma", use_container_width=True):
-                    if not email_login or not senha_login:
-                        st.warning("Informe seu e-mail e senha.")
-                    else:
-                        ok, resultado = autenticar_usuario(email_login, senha_login)
-                        if ok:
-                            st.session_state["usuario"] = resultado
-                            st.rerun()
+        with st.container(border=True):
+            st.markdown(
+                """
+                <div style="text-align: center; padding-top: 4px; margin-bottom: 10px;">
+                    <h2 style="margin: 0; color: #0F172A; font-weight: 800; letter-spacing: -0.5px;">TOROZIN</h2>
+                    <p style="margin: 4px 0 0 0; color: #475569; font-size: 13.5px;">
+                        Inteligência em Leads B2B no Rio de Janeiro
+                    </p>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+            aba_login, aba_cadastro = st.tabs(["Entrar", "Criar Conta Grátis (7 dias)"])
+
+            with aba_login:
+                with st.form("form_login"):
+                    email_login = st.text_input("E-mail cadastrado", placeholder="seuemail@empresa.com.br")
+                    senha_login = st.text_input("Senha", type="password", placeholder="••••••••")
+                    if st.form_submit_button("Acessar Plataforma", use_container_width=True):
+                        if not email_login or not senha_login:
+                            st.warning("Informe seu e-mail e senha.")
                         else:
-                            st.error(resultado)
+                            ok, resultado = autenticar_usuario(email_login, senha_login)
+                            if ok:
+                                st.session_state["usuario"] = resultado
+                                st.rerun()
+                            else:
+                                st.error(resultado)
 
-            with st.expander("Não recebeu o e-mail de ativação?"):
-                email_reenvio = st.text_input("Digite seu e-mail cadastrado", key="reenvio_email")
-                if st.button("Reenviar link de confirmação", use_container_width=True):
-                    if email_reenvio:
-                        _, msg_r = reenviar_email_confirmacao(email_reenvio)
-                        st.info(msg_r)
-                    else:
-                        st.warning("Informe o e-mail acima.")
-
-        with aba_cadastro:
-            with st.form("form_cadastro"):
-                nome_cad = st.text_input("Seu Nome Completo ou Razão Social *")
-                doc_cad = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado")
-                email_cad = st.text_input("Seu melhor E-mail *")
-                whats_cad = st.text_input("WhatsApp com DDD *", placeholder="(21) 99999-9999")
-                senha_cad = st.text_input("Crie uma Senha (mínimo 6 caracteres) *", type="password")
-
-                if st.form_submit_button("Começar meus 7 Dias Grátis", use_container_width=True):
-                    if not (nome_cad and doc_cad and email_cad and whats_cad and senha_cad):
-                        st.warning("Todos os campos marcados com * são obrigatórios.")
-                    else:
-                        ok, msg = cadastrar_usuario(nome_cad, email_cad, doc_cad, whats_cad, senha_cad)
-                        if ok:
-                            st.success(msg)
+                with st.expander("Não recebeu o e-mail de ativação?"):
+                    email_reenvio = st.text_input("Digite seu e-mail cadastrado", key="reenvio_email")
+                    if st.button("Reenviar link de confirmação", use_container_width=True):
+                        if email_reenvio:
+                            _, msg_r = reenviar_email_confirmacao(email_reenvio)
+                            st.info(msg_r)
                         else:
-                            st.error(msg)
+                            st.warning("Informe o e-mail acima.")
 
-        st.caption("Dúvidas ou suporte comercial: WhatsApp **(21) 99248-0808**")
+            with aba_cadastro:
+                with st.form("form_cadastro"):
+                    nome_cad = st.text_input("Nome Completo ou Razão Social *")
+                    doc_cad = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado")
+                    email_cad = st.text_input("Seu melhor E-mail *")
+                    whats_cad = st.text_input("WhatsApp com DDD *", placeholder="(21) 99999-9999")
+                    senha_cad = st.text_input("Crie uma Senha (mín. 6 caracteres) *", type="password")
+
+                    if st.form_submit_button("Começar meus 7 Dias Grátis", use_container_width=True):
+                        if not (nome_cad and doc_cad and email_cad and whats_cad and senha_cad):
+                            st.warning("Todos os campos marcados com * são obrigatórios.")
+                        else:
+                            ok, msg = cadastrar_usuario(nome_cad, email_cad, doc_cad, whats_cad, senha_cad)
+                            if ok:
+                                st.success(msg)
+                            else:
+                                st.error(msg)
+
+            st.markdown(
+                f"""
+                <div style="text-align: center; margin-top: 14px; padding-top: 10px; border-top: 1px solid #E2E8F0;">
+                    <span style="font-size: 13px; color: #64748B; display: block; margin-bottom: 6px;">
+                        Dúvidas ou suporte comercial:
+                    </span>
+                    <a href="https://wa.me/5521992480808?text=Ol%C3%A1%2C%20preciso%20de%20ajuda%20com%20o%20Torozin!" 
+                       target="_blank" rel="noopener noreferrer" class="wpp-suporte-link">
+                        {SVG_WHATSAPP}
+                        <span>(21) 99248-0808</span>
+                    </a>
+                </div>
+                """,
+                unsafe_allow_html=True,
+            )
+
+        st.markdown('</div>', unsafe_allow_html=True)
     st.stop()
 
 # ==============================================================================
@@ -313,13 +428,14 @@ if not os.path.exists(ARQUIVO_PARQUET):
 # ==============================================================================
 COLUNAS_CONTATOS = ["cnpj", "empresa", "status", "data_retorno", "observacao", "data_contato"]
 
+
 def carregar_tarefas_df(forcar_reload: bool = False) -> pd.DataFrame:
     if not forcar_reload and st.session_state.get("tarefas_user_id") == user_id_atual and "df_tarefas_cache" in st.session_state:
         return st.session_state["df_tarefas_cache"]
 
     registros = listar_tarefas_usuario(user_id_atual)
     if not registros:
-        df_c = pd.DataFrame(columns=COLUNAS_CONTATOS)
+        df_c = pd.DataFrame(columns=COLUNAS_CONTATOS, dtype=str)
     else:
         linhas = []
         for r in registros:
@@ -346,11 +462,12 @@ def carregar_tarefas_df(forcar_reload: bool = False) -> pd.DataFrame:
                 "observacao": str(r.get("observacao", "") or ""),
                 "data_contato": dt_att,
             })
-        df_c = pd.DataFrame(linhas, columns=COLUNAS_CONTATOS).fillna("")
+        df_c = pd.DataFrame(linhas, columns=COLUNAS_CONTATOS, dtype=str).fillna("")
 
     st.session_state["tarefas_user_id"] = user_id_atual
     st.session_state["df_tarefas_cache"] = df_c
     return df_c
+
 
 def salvar_contato_usuario(cnpj: str, empresa: str, status: str, data_retorno_str: str, observacao: str):
     if status == "Remover Marcação (Pendente)":
@@ -373,6 +490,7 @@ def salvar_contato_usuario(cnpj: str, empresa: str, status: str, data_retorno_st
         )
     carregar_tarefas_df(forcar_reload=True)
 
+
 df_contatos = carregar_tarefas_df()
 
 # --- CONFIGURAÇÃO DE MENSAGEM PADRÃO DO WHATSAPP (POR SESSÃO DE USUÁRIO) ---
@@ -380,6 +498,7 @@ MENSAGEM_WPP_PADRAO = "Olá {socio}, tudo bem? Gostaria de falar com o responsá
 if "config_wpp" not in st.session_state:
     st.session_state["config_wpp"] = {"habilitado": True, "template": MENSAGEM_WPP_PADRAO}
 config_wpp = st.session_state["config_wpp"]
+
 
 def formatar_mensagem_whatsapp(template: str, empresa: str, socio: str, bairro: str, cidade: str) -> str:
     primeiro_nome = (
@@ -395,6 +514,7 @@ def formatar_mensagem_whatsapp(template: str, empresa: str, socio: str, bairro: 
     texto = re.sub(r"\s{2,}", " ", texto).strip()
     return texto
 
+
 def montar_link_whatsapp(telefone_str: str, empresa: str, socio: str, bairro: str, cidade: str) -> str:
     digitos = re.sub(r"\D", "", str(telefone_str))
     if len(digitos) in (10, 11):
@@ -408,17 +528,11 @@ def montar_link_whatsapp(telefone_str: str, empresa: str, socio: str, bairro: st
         return f"https://wa.me/{digitos}?text={urllib.parse.quote(msg_final)}"
     return f"https://wa.me/{digitos}"
 
+
 def montar_link_maps(endereco: str, bairro: str, cidade: str) -> str:
     busca = urllib.parse.quote(f"{endereco}, {bairro}, {cidade} - RJ")
     return f"https://www.google.com/maps/search/?api=1&query={busca}"
 
-SVG_WHATSAPP = """<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><path d="M12.031 6.172c-3.181 0-5.767 2.586-5.768 5.766-.001 1.298.38 2.27 1.019 3.287l-.582 2.128 2.182-.573c.978.58 1.911.928 3.145.929 3.178 0 5.767-2.587 5.768-5.766.001-3.187-2.575-5.77-5.764-5.771zm3.392 8.244c-.144.405-.837.774-1.17.824-.299.045-.677.063-1.092-.069-.252-.08-.575-.187-.988-.365-1.739-.751-2.874-2.502-2.961-2.617-.087-.116-.708-.94-.708-1.793s.448-1.273.607-1.446c.159-.173.346-.217.462-.217l.332.006c.106.005.249-.04.39.298.144.347.491 1.2.534 1.287.043.087.072.188.014.304-.058.116-.087.188-.173.289l-.26.304c-.087.086-.177.18-.076.354.101.174.449.741.964 1.201.662.591 1.221.774 1.394.86s.274.072.376-.043c.101-.116.433-.506.549-.68.116-.173.231-.145.39-.087s1.011.477 1.184.564.289.13.332.202c.045.072.045.419-.1.824zM12 2C6.477 2 2 6.477 2 12c0 1.89.525 3.66 1.438 5.168L2 22l4.978-1.418A9.955 9.955 0 0012 22c5.523 0 10-4.477 10-10S17.523 2 12 2z"/></svg>"""
-SVG_MAPS = """<svg width="18" height="18" viewBox="0 0 24 24" fill="none"><path d="M12 2C8.13 2 5 5.13 5 9c0 5.25 7 13 7 13s7-7.75 7-13c0-3.87-3.13-7-7-7z" fill="#EA4335"/><circle cx="12" cy="9" r="2.6" fill="#FFFFFF"/></svg>"""
-SVG_EMPRESA = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="4" y="2" width="16" height="20" rx="2"/><path d="M9 22v-4h6v4M8 6h.01M16 6h.01M12 6h.01M12 10h.01M12 14h.01M16 10h.01M16 14h.01M8 10h.01M8 14h.01"/></svg>"""
-SVG_USER = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>"""
-SVG_PHONE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07 19.5 19.5 0 0 1-6-6 19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 4.11 2h3a2 2 0 0 1 2 1.72 12.84 12.84 0 0 0 .7 2.81 2 2 0 0 1-.45 2.11L8.09 9.91a16 16 0 0 0 6 6l1.27-1.27a2 2 0 0 1 2.11-.45 12.84 12.84 0 0 0 2.81.7A2 2 0 0 1 22 16.92z"/></svg>"""
-SVG_BRIEFCASE = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/></svg>"""
-SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>"""
 
 def query_df(sql: str, params=None) -> pd.DataFrame:
     with duckdb.connect(database=":memory:") as con_local:
@@ -428,6 +542,7 @@ def query_df(sql: str, params=None) -> pd.DataFrame:
             return con_local.execute(sql, params).df()
         return con_local.execute(sql).df()
 
+
 def query_scalar(sql: str, params=None):
     with duckdb.connect(database=":memory:") as con_local:
         con_local.execute("SET memory_limit='450MB';")
@@ -435,6 +550,7 @@ def query_scalar(sql: str, params=None):
         if params:
             return con_local.execute(sql, params).fetchone()[0]
         return con_local.execute(sql).fetchone()[0]
+
 
 CENTROIDES_BAIRROS_RJ = {
     "SANTA CRUZ": (-22.9197, -43.6852),
@@ -466,6 +582,7 @@ CENTROIDES_BAIRROS_RJ = {
     "ILHA DO GOVERNADOR": (-22.8117, -43.2094),
 }
 
+
 @st.cache_data(ttl=3600)
 def listar_municipios():
     df_mun = query_df(f"""
@@ -480,6 +597,7 @@ def listar_municipios():
     outros = [item for item in lista if item[0] != "RIO DE JANEIRO"]
     return rj + outros
 
+
 @st.cache_data(ttl=3600)
 def listar_bairros(cidade):
     df_b = query_df(f"""
@@ -490,6 +608,7 @@ def listar_bairros(cidade):
         ORDER BY qtd DESC
     """, [cidade])
     return list(zip(df_b['bairro'], df_b['qtd']))
+
 
 @st.cache_data(ttl=3600)
 def listar_opcoes_distintas(coluna, cidade, bairro):
@@ -502,6 +621,7 @@ def listar_opcoes_distintas(coluna, cidade, bairro):
         ORDER BY 1
     """, params)
     return df_op['val'].tolist()
+
 
 # --- BARRA DE FILTROS COMPACTA (PC E CELULAR) ---
 with st.container(border=True):
@@ -755,6 +875,7 @@ elif filtro_grupo_economico == "Ambos (Raiz CNPJ ou Sócio Multi-CNPJ)":
 
 hoje_date = date.today()
 
+
 def retorno_vencido_ou_hoje(dt_str: str) -> bool:
     if not dt_str or str(dt_str).strip() in ("", "-"):
         return False
@@ -763,6 +884,7 @@ def retorno_vencido_ou_hoje(dt_str: str) -> bool:
         return d <= hoje_date
     except ValueError:
         return False
+
 
 if not df_contatos.empty:
     cnpjs_contatados_lista = df_contatos["cnpj"].dropna().unique().tolist()
@@ -842,7 +964,7 @@ m1, m2, m3, m4 = st.columns(4)
 m1.metric("Empresas Filtradas", f"{total_filtrado:,}".replace(",", "."))
 m2.metric("Meus Leads Contatados", f"{len(df_contatos):,}".replace(",", "."))
 m3.metric("Meus Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
-m4.metric("Meus Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()):,}".replace(",", "."))
+m4.metric("Meus Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()) if not df_contatos.empty else 0:,}".replace(",", "."))
 
 # --- NAVEGAÇÃO EM ABAS ---
 aba_operacao, aba_mapa, aba_whatsapp, aba_relatorios = st.tabs([
@@ -989,14 +1111,15 @@ with aba_operacao:
         mapa_data = {}
         mapa_retorno = {}
         mapa_obs = {}
-        for _, c_row in df_contatos.iterrows():
-            st_curto = nomes_curtos_status.get(c_row["status"], c_row["status"])
-            mapa_status[c_row["cnpj"]] = st_curto
-            dt_bruta = str(c_row["data_contato"]).split(" ")[0]
-            mapa_data[c_row["cnpj"]] = dt_bruta[:6] + dt_bruta[8:10] if len(dt_bruta) == 10 else dt_bruta
-            ret_bruta = str(c_row["data_retorno"]).strip()
-            mapa_retorno[c_row["cnpj"]] = ret_bruta[:6] + ret_bruta[8:10] if len(ret_bruta) == 10 else "-"
-            mapa_obs[c_row["cnpj"]] = c_row["observacao"]
+        if not df_contatos.empty:
+            for _, c_row in df_contatos.iterrows():
+                st_curto = nomes_curtos_status.get(c_row["status"], c_row["status"])
+                mapa_status[c_row["cnpj"]] = st_curto
+                dt_bruta = str(c_row["data_contato"]).split(" ")[0]
+                mapa_data[c_row["cnpj"]] = dt_bruta[:6] + dt_bruta[8:10] if len(dt_bruta) == 10 else dt_bruta
+                ret_bruta = str(c_row["data_retorno"]).strip()
+                mapa_retorno[c_row["cnpj"]] = ret_bruta[:6] + ret_bruta[8:10] if len(ret_bruta) == 10 else "-"
+                mapa_obs[c_row["cnpj"]] = c_row["observacao"]
 
         df_previa.insert(2, "Score", df_previa["score_pts"].apply(lambda x: f"{int(x)} pts"))
         df_previa.insert(3, "Status", df_previa["CNPJ"].map(mapa_status).fillna("Pendente"))
@@ -1089,20 +1212,21 @@ with aba_operacao:
             retorno_anterior_date = None
             info_ultimo_contato = "Nenhum registro seu neste lead ainda."
 
-            reg_existente = df_contatos[df_contatos["cnpj"] == cnpj_atual_form]
-            if not reg_existente.empty:
-                st_salvo = reg_existente.iloc[0]["status"]
-                obs_anterior = reg_existente.iloc[0]["observacao"]
-                dt_salva = reg_existente.iloc[0]["data_contato"]
-                ret_salvo = reg_existente.iloc[0]["data_retorno"]
-                info_ultimo_contato = f"Sua última atuação: {dt_salva}"
-                if st_salvo in status_opcoes:
-                    idx_status_padrao = status_opcoes.index(st_salvo)
-                if ret_salvo:
-                    try:
-                        retorno_anterior_date = datetime.strptime(ret_salvo, "%d/%m/%Y").date()
-                    except ValueError:
-                        retorno_anterior_date = None
+            if not df_contatos.empty:
+                reg_existente = df_contatos[df_contatos["cnpj"] == cnpj_atual_form]
+                if not reg_existente.empty:
+                    st_salvo = reg_existente.iloc[0]["status"]
+                    obs_anterior = reg_existente.iloc[0]["observacao"]
+                    dt_salva = reg_existente.iloc[0]["data_contato"]
+                    ret_salvo = reg_existente.iloc[0]["data_retorno"]
+                    info_ultimo_contato = f"Sua última atuação: {dt_salva}"
+                    if st_salvo in status_opcoes:
+                        idx_status_padrao = status_opcoes.index(st_salvo)
+                    if ret_salvo:
+                        try:
+                            retorno_anterior_date = datetime.strptime(ret_salvo, "%d/%m/%Y").date()
+                        except ValueError:
+                            retorno_anterior_date = None
 
             with st.container(border=True):
                 link_wpp = montar_link_whatsapp(
