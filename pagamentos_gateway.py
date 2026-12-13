@@ -5,7 +5,9 @@ from datetime import datetime, timezone
 import streamlit as st
 from auth_db import get_supabase
 
-VALOR_MENSAL_PRO = 79.90  # Valor mensal da assinatura Torozin PRO
+VALOR_CHEIO_PRO = 59.90
+VALOR_MENSAL_PRO = 29.90
+PERCENTUAL_DESCONTO = round(((VALOR_CHEIO_PRO - VALOR_MENSAL_PRO) / VALOR_CHEIO_PRO) * 100)  # 50%
 
 
 def _asaas_request(endpoint: str, method: str = "GET", payload: dict | None = None) -> tuple[bool, dict]:
@@ -70,7 +72,7 @@ def garantir_cliente_gateway(perfil: dict) -> tuple[bool, str]:
 def iniciar_assinatura_pro(perfil: dict, modalidade: str) -> tuple[bool, dict]:
     """
     modalidade: 'CREDIT_CARD', 'PIX' ou 'DEBIT_ACCOUNT' (DCC)
-    Gera assinatura recorrente mensal e devolve link de pagamento hospedado (invoiceUrl).
+    Gera assinatura recorrente mensal no valor promocional (R$ 29,90) e devolve link de pagamento hospedado.
     """
     ok_cli, customer_id_ou_erro = garantir_cliente_gateway(perfil)
     if not ok_cli:
@@ -82,9 +84,9 @@ def iniciar_assinatura_pro(perfil: dict, modalidade: str) -> tuple[bool, dict]:
 
     hoje_str = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     descricoes = {
-        "CREDIT_CARD": "Torozin PRO - Assinatura Mensal (Cartão de Crédito)",
-        "PIX": "Torozin PRO - Assinatura Mensal (Pix)",
-        "DEBIT_ACCOUNT": "Torozin PRO - Assinatura Mensal (Débito em Conta - DCC)",
+        "CREDIT_CARD": "Torozin PRO - Assinatura Mensal Promocional (Cartão de Crédito)",
+        "PIX": "Torozin PRO - Assinatura Mensal Promocional (Pix)",
+        "DEBIT_ACCOUNT": "Torozin PRO - Assinatura Mensal Promocional (Débito em Conta - DCC)",
     }
 
     payload_sub = {
