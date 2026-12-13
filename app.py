@@ -284,11 +284,11 @@ if "gps_lat" in st.query_params and "gps_lon" in st.query_params:
 # 1. TELA DE AUTENTICAÇÃO (LOGIN & CADASTRO COM 7 DIAS GRÁTIS)
 # ==============================================================================
 if st.session_state["usuario"] is None:
+    if "modo_auth" not in st.session_state:
+        st.session_state["modo_auth"] = "entrar"
+
     col_esq, col_centro, col_dir = st.columns([1.15, 1.3, 1.15])
     with col_centro:
-        st.markdown('<div class="login-box-wrapper">', unsafe_allow_html=True)
-
-        # Mascote Torozin apoiado no topo do quadro de login
         mascote_b64 = carregar_imagem_base64("torozin_login.png")
         if mascote_b64:
             st.markdown(
@@ -299,7 +299,7 @@ if st.session_state["usuario"] is None:
         with st.container(border=True):
             st.markdown(
                 """
-                <div style="text-align: center; padding-top: 4px; margin-bottom: 10px;">
+                <div style="text-align: center; padding-top: 8px; margin-bottom: 14px;">
                     <h2 style="margin: 0; color: #0F172A; font-weight: 800; letter-spacing: -0.5px;">TOROZIN</h2>
                     <p style="margin: 4px 0 0 0; color: #475569; font-size: 13.5px;">
                         Inteligência em Leads B2B no Rio de Janeiro
@@ -309,9 +309,18 @@ if st.session_state["usuario"] is None:
                 unsafe_allow_html=True,
             )
 
-            aba_login, aba_cadastro = st.tabs(["Entrar", "Criar Conta Grátis (7 dias)"])
+            # Botões lado a lado idênticos ao seu protótipo (Azul = Entrar | Vermelho = Crie sua conta grátis)
+            c_btn1, c_btn2 = st.columns([1, 1.85])
+            with c_btn1:
+                if st.button("Entrar", key="btn_tab_entrar", use_container_width=True):
+                    st.session_state["modo_auth"] = "entrar"
+                    st.rerun()
+            with c_btn2:
+                if st.button("Crie sua conta grátis (7 dias)", key="btn_tab_cadastrar", use_container_width=True):
+                    st.session_state["modo_auth"] = "cadastrar"
+                    st.rerun()
 
-            with aba_login:
+            if st.session_state["modo_auth"] == "entrar":
                 with st.form("form_login"):
                     email_login = st.text_input("E-mail cadastrado", placeholder="seuemail@empresa.com.br")
                     senha_login = st.text_input("Senha", type="password", placeholder="••••••••")
@@ -335,7 +344,21 @@ if st.session_state["usuario"] is None:
                         else:
                             st.warning("Informe o e-mail acima.")
 
-            with aba_cadastro:
+            else:
+                st.markdown(
+                    """
+                    <div style="background-color: #FEF2F2; border: 1.5px solid #FECACA; border-radius: 10px;
+                                padding: 10px 14px; margin-bottom: 10px; text-align: center;">
+                        <span style="color: #B91C1C; font-weight: 800; font-size: 13.5px; display: block;">
+                            🎁 7 Dias Grátis — Sem Cartão de Crédito
+                        </span>
+                        <span style="color: #7F1D1D; font-size: 12px;">
+                            Explore +2,29 milhões de empresas no RJ e aborde direto no WhatsApp.
+                        </span>
+                    </div>
+                    """,
+                    unsafe_allow_html=True,
+                )
                 with st.form("form_cadastro"):
                     nome_cad = st.text_input("Nome Completo ou Razão Social *")
                     doc_cad = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado")
@@ -368,10 +391,8 @@ if st.session_state["usuario"] is None:
                 """,
                 unsafe_allow_html=True,
             )
-
-        st.markdown('</div>', unsafe_allow_html=True)
     st.stop()
-
+    
 # ==============================================================================
 # 2. VERIFICAÇÃO DE PLANO (FREE TRIAL 7 DIAS vs PRO vs EXPIRADO)
 # ==============================================================================
