@@ -1,7 +1,7 @@
 import urllib.request
 import urllib.error
 import json
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import streamlit as st
 from auth_db import get_supabase
 
@@ -123,6 +123,89 @@ def iniciar_assinatura_pro(perfil: dict, modalidade: str) -> tuple[bool, dict]:
         "invoice_url": cobranca.get("invoiceUrl"),
         "status": cobranca.get("status"),
     }
+
+
+def sincronizar_status_assinatura_asaas(perfil: dict) -> tuple[bool, str]:
+    """
+    Consulta diretamente o Asaas pela assinatura (ou cliente) do usuário.
+    Se houver cobrança CONFIRMED ou RECEIVED ainda não contabilizada, ativa o Plano PRO (+30 dias).
+    """
+    sub_id = perfil.get("id_assinatura_gateway")
+    cli_id = perfil.get("id_cliente_gateway")
+
+    if sub_id:
+        ok, res = _asaas_request(f"/subscriptions/{sub_id}/payments", method="GET")
+    elif cli_id:
+        ok, res = _asaas_request(f"/payments?customer={cli_id}", method="GET")
+    else:
+        return False, "Nenhuma assinatura gerada nesta conta ainda."
+
+    if not ok:
+        return False, res.get("error", "Falha ao consultar pagamentos no Asaas.")
+
+    pagamentos = res.get("data") or []
+    pagos = [p for p in pagamentos if p.get("status") in ("CONFIRMED", "RECEIVED")]
+    if not pagos:
+        st_atual = pagamentos[0].get("status", "PENDING") if pagamentos else "SEM_COBRANCA"
+        return False, f"O pagamento ainda consta como pendente no Asaas (Status: {st_atual})."
+
+    # Pega o pagamento confirmado mais recente
+    pag_ok = pagos[0]
+    payment_id = pag_ok.get("id")
+    valor_pago = float(pag_ok.get("value") or VALOR_MENSAL_PRO)
+    forma_pag = pag_ok.get("billingType") or perfil.get("forma_pagamento") or "CREDIT_CARD"
+
+    supabase = get_supabase()
+
+    # Verifica se esse payment_id já foi registrado no histórico para não duplicar dias
+    ja_existe = (
+        supabase.table("pagamentos_historico")
+        .select("id")
+        .eq("id_pagamento_gateway", payment_id)
+        .execute()
+        .data
+    )
+
+    if not ja_existe:
+        agora = datetime.now(timezone.utc)
+        base_dt = agora
+        if perfil.get("validade_acesso"):
+            try:
+                dt_atual = datetime.fromisoformat(str(perfil["validade_acesso"]).replace("Z", "+00:00"))
+                if dt_atual > agora:
+                    base_dt = dt_atual
+            except ValueError:
+                pass
+
+        nova_validade = base_dt + timedelta(days=30)
+
+        supabase.table("pagamentos_historico").insert(
+            {
+                "user_id": perfil["id"],
+                "id_pagamento_gateway": payment_id,
+                "id_assinatura_gateway": pag_ok.get("subscription") or sub_id,
+                "forma_pagamento": forma_pag,
+                "valor": valor_pago,
+                "status": pag_ok.get("status"),
+                "data_pagamento": agora.isoformat(),
+                "inicio_ciclo": base_dt.isoformat(),
+                "fim_ciclo": nova_validade.isoformat(),
+            }
+        ).execute()
+
+        supabase.table("perfis_usuarios").update(
+            {
+                "plano": "pro",
+                "status_assinatura": "active",
+                "renovacao_automatica": True,
+                "validade_acesso": nova_validade.isoformat(),
+                "forma_pagamento": forma_pag,
+            }
+        ).eq("id", perfil["id"]).execute()
+
+        return True, "Pagamento confirmado! Seu plano Torozin PRO foi ativado por 30 dias."
+
+    return True, "Assinatura sincronizada e ativa!"
 
 
 def cancelar_assinatura_mantendo_vigencia(perfil: dict) -> tuple[bool, str]:
