@@ -30,6 +30,7 @@ from pagamentos_gateway import (
     VALOR_MENSAL_PRO,
     PERCENTUAL_DESCONTO,
     iniciar_assinatura_pro,
+    sincronizar_status_assinatura_asaas,
     cancelar_assinatura_mantendo_vigencia,
     listar_pagamentos_usuario,
 )
@@ -319,7 +320,8 @@ st.markdown("""
         margin-top: 2px;
         color: #475569;
     }
-/* Bloqueia o botão nativo de Download CSV da barra flutuante do st.dataframe */
+
+    /* Bloqueia o botão nativo de Download CSV da barra flutuante do st.dataframe */
     [data-testid="stElementToolbar"] button[aria-label*="Download"],
     [data-testid="stElementToolbar"] button[aria-label*="download"],
     [data-testid="stElementToolbar"] button[aria-label*="Baixar"],
@@ -437,11 +439,18 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
 
         with c_b2:
             if st.button("Já paguei — Atualizar status", key=f"{chave_prefixo}_atualizar", use_container_width=True):
-                sb = get_supabase()
-                p_novo = sb.table("perfis_usuarios").select("*").eq("id", uid).single().execute().data
-                if p_novo:
-                    st.session_state["usuario"] = verificar_status_acesso(p_novo)
-                    st.rerun()
+                with st.spinner("Confirmando pagamento no gateway..."):
+                    sb = get_supabase()
+                    p_atual = sb.table("perfis_usuarios").select("*").eq("id", uid).single().execute().data or perfil_usuario
+                    ok_sync, msg_sync = sincronizar_status_assinatura_asaas(p_atual)
+                    p_novo = sb.table("perfis_usuarios").select("*").eq("id", uid).single().execute().data
+                    if p_novo:
+                        st.session_state["usuario"] = verificar_status_acesso(p_novo)
+                    if ok_sync:
+                        st.success(msg_sync)
+                        st.rerun()
+                    else:
+                        st.warning(msg_sync)
 
     # Caso possua assinatura ativa com renovação automática -> exibe botão de cancelamento preservando o ciclo pago
     else:
@@ -1376,7 +1385,7 @@ with aba_operacao:
         FROM '{ARQUIVO_PARQUET}'
         WHERE {clausula_tabela}
         ORDER BY {clausula_order}
-        LIMIT 100
+        LIMIT 200
     """, params)
 
     if not df_previa.empty:
