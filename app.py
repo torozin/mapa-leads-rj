@@ -3,21 +3,27 @@ import re
 import io
 import gc
 import json
-import time
-import hmac
-import hashlib
-from datetime import datetime, date
 import urllib.request
 import urllib.parse
+from datetime import datetime, date
 import duckdb
 import streamlit as st
 import streamlit.components.v1 as components
 import pandas as pd
 import folium
 from streamlit_folium import st_folium
-from huggingface_hub import HfApi, hf_hub_download
 
-st.set_page_config(page_title="Prospecção de Leads - RJ", layout="wide")
+from auth_db import (
+    cadastrar_usuario,
+    autenticar_usuario,
+    reenviar_email_confirmacao,
+    verificar_status_acesso,
+    listar_tarefas_usuario,
+    salvar_tarefa_usuario,
+    remover_tarefa_usuario,
+)
+
+st.set_page_config(page_title="TOROZIN - Prospecção de Leads RJ", layout="wide")
 
 st.markdown("""
 <style>
@@ -164,42 +170,9 @@ st.markdown("""
 </style>
 """, unsafe_allow_html=True)
 
-USUARIOS_PERMITIDOS = st.secrets.get("usuarios", {
-    "admin": "1234",
-    "vendedor1": "rj2026"
-})
-
-CHAVE_SESSAO = st.secrets.get("HF_TOKEN", "chave-interna-leads-rj-2026")
-TEMPO_SESSAO_SEGUNDOS = 20 * 60
-
-def gerar_token_sessao(usuario: str) -> str:
-    expira_em = int(time.time()) + TEMPO_SESSAO_SEGUNDOS
-    payload = f"{usuario}:{expira_em}"
-    assinatura = hmac.new(CHAVE_SESSAO.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
-    return f"{usuario}.{expira_em}.{assinatura}"
-
-def validar_token_sessao(token: str):
-    if not token or token.count(".") != 2:
-        return None
-    usuario, expira_str, assinatura = token.split(".")
-    if usuario not in USUARIOS_PERMITIDOS:
-        return None
-    try:
-        expira_em = int(expira_str)
-    except ValueError:
-        return None
-    if time.time() > expira_em:
-        return None
-    payload = f"{usuario}:{expira_em}"
-    assinatura_esperada = hmac.new(CHAVE_SESSAO.encode(), payload.encode(), hashlib.sha256).hexdigest()[:24]
-    if hmac.compare_digest(assinatura, assinatura_esperada):
-        return usuario
-    return None
-
-if "logado" not in st.session_state:
-    st.session_state["logado"] = False
-if "usuario_atual" not in st.session_state:
-    st.session_state["usuario_atual"] = ""
+# --- INICIALIZAÇÃO DE ESTADOS DA SESSÃO ---
+if "usuario" not in st.session_state:
+    st.session_state["usuario"] = None
 if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 if "cnpj_selecionado_tabela" not in st.session_state:
@@ -216,61 +189,112 @@ if "gps_lat" in st.query_params and "gps_lon" in st.query_params:
     except ValueError:
         pass
 
-token_url = st.query_params.get("sessao", "")
-usuario_valido = validar_token_sessao(token_url)
+# ==============================================================================
+# 1. TELA DE AUTENTICAÇÃO (LOGIN & CADASTRO COM 7 DIAS GRÁTIS)
+# ==============================================================================
+if st.session_state["usuario"] is None:
+    col_esq, col_centro, col_dir = st.columns([1, 2, 1])
+    with col_centro:
+        st.title("🐾 TOROZIN — Inteligência em Leads B2B")
+        st.caption("Farejamos mais de 2,29 milhões de CNPJs no Rio de Janeiro para você vender mais.")
 
-if usuario_valido:
-    st.session_state["logado"] = True
-    st.session_state["usuario_atual"] = usuario_valido
-    st.query_params["sessao"] = gerar_token_sessao(usuario_valido)
-elif st.session_state["logado"] and st.session_state["usuario_atual"]:
-    st.query_params["sessao"] = gerar_token_sessao(st.session_state["usuario_atual"])
-else:
-    st.session_state["logado"] = False
-    st.session_state["usuario_atual"] = ""
-    if "sessao" in st.query_params:
-        del st.query_params["sessao"]
+        aba_login, aba_cadastro = st.tabs(["Entrar na Plataforma", "Criar Conta Grátis (7 dias)"])
 
-if not st.session_state["logado"]:
-    st.title("Acesso Restrito - Prospecção de Leads")
-    with st.form("login_form"):
-        usuario = st.text_input("Usuário")
-        senha = st.text_input("Senha", type="password")
-        submit = st.form_submit_button("Entrar", use_container_width=True)
+        with aba_login:
+            with st.form("form_login"):
+                email_login = st.text_input("E-mail cadastrado")
+                senha_login = st.text_input("Senha", type="password")
+                if st.form_submit_button("Acessar Plataforma", use_container_width=True):
+                    if not email_login or not senha_login:
+                        st.warning("Informe seu e-mail e senha.")
+                    else:
+                        ok, resultado = autenticar_usuario(email_login, senha_login)
+                        if ok:
+                            st.session_state["usuario"] = resultado
+                            st.rerun()
+                        else:
+                            st.error(resultado)
 
-        if submit:
-            if usuario in USUARIOS_PERMITIDOS and USUARIOS_PERMITIDOS[usuario] == senha:
-                st.session_state["logado"] = True
-                st.session_state["usuario_atual"] = usuario
-                st.query_params["sessao"] = gerar_token_sessao(usuario)
-                st.rerun()
-            else:
-                st.error("Usuário ou senha incorretos.")
+            with st.expander("Não recebeu o e-mail de ativação?"):
+                email_reenvio = st.text_input("Digite seu e-mail cadastrado", key="reenvio_email")
+                if st.button("Reenviar link de confirmação", use_container_width=True):
+                    if email_reenvio:
+                        _, msg_r = reenviar_email_confirmacao(email_reenvio)
+                        st.info(msg_r)
+                    else:
+                        st.warning("Informe o e-mail acima.")
+
+        with aba_cadastro:
+            with st.form("form_cadastro"):
+                nome_cad = st.text_input("Seu Nome Completo ou Razão Social *")
+                doc_cad = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado")
+                email_cad = st.text_input("Seu melhor E-mail *")
+                whats_cad = st.text_input("WhatsApp com DDD *", placeholder="(21) 99999-9999")
+                senha_cad = st.text_input("Crie uma Senha (mínimo 6 caracteres) *", type="password")
+
+                if st.form_submit_button("Começar meus 7 Dias Grátis", use_container_width=True):
+                    if not (nome_cad and doc_cad and email_cad and whats_cad and senha_cad):
+                        st.warning("Todos os campos marcados com * são obrigatórios.")
+                    else:
+                        ok, msg = cadastrar_usuario(nome_cad, email_cad, doc_cad, whats_cad, senha_cad)
+                        if ok:
+                            st.success(msg)
+                        else:
+                            st.error(msg)
+
+        st.caption("Dúvidas ou suporte comercial: WhatsApp **(21) 99248-0808**")
     st.stop()
 
-col_titulo, col_user, col_sair = st.columns([5, 1.8, 1])
+# ==============================================================================
+# 2. VERIFICAÇÃO DE PLANO (FREE TRIAL 7 DIAS vs PRO vs EXPIRADO)
+# ==============================================================================
+usuario = verificar_status_acesso(st.session_state["usuario"])
+st.session_state["usuario"] = usuario
+user_id_atual = usuario["id"]
+
+col_titulo, col_plano, col_sair = st.columns([4.2, 2.3, 1])
 with col_titulo:
-    st.title("Monitoramento de Leads Ativos - RJ")
-with col_user:
-    st.caption(f"Usuário: **{st.session_state['usuario_atual']}** | Sessão ativa")
+    st.title("🐾 TOROZIN — Leads Ativos RJ")
+with col_plano:
+    if usuario["plano"] == "pro":
+        st.success(f"⭐ **{usuario['nome']}** | Plano PRO Ativo")
+    elif usuario["acesso_liberado"]:
+        st.info(f"⏳ **{usuario['nome']}** | Teste Grátis: **{usuario['dias_restantes']} dia(s)**")
+    else:
+        st.error(f"🔒 **{usuario['nome']}** | Período Grátis Encerrado")
 with col_sair:
     if st.button("Sair", icon=":material/logout:", use_container_width=True):
-        st.session_state["logado"] = False
-        st.session_state["usuario_atual"] = ""
-        if "sessao" in st.query_params:
-            del st.query_params["sessao"]
+        st.session_state["usuario"] = None
+        if "df_tarefas_cache" in st.session_state:
+            del st.session_state["df_tarefas_cache"]
         st.rerun()
 
+# Tela de bloqueio caso os 7 dias gratuitos tenham expirado
+if not usuario["acesso_liberado"]:
+    with st.container(border=True):
+        st.subheader("🔒 Seu período gratuito de 7 dias chegou ao fim")
+        st.write(
+            "Esperamos que o Torozin tenha ajudado você a farejar boas oportunidades no Rio de Janeiro! "
+            "Para continuar acessando o mapa interativo, filtros avançados, radar de sócios e liberar a "
+            "**exportação ilimitada em CSV e Excel**, ative agora seu **Plano PRO**."
+        )
+        st.markdown(
+            "### Como ativar seu acesso PRO:\n"
+            "* **Fale direto no WhatsApp:** [(21) 99248-0808](https://wa.me/5521992480808?text=Ol%C3%A1%2C%20quero%20ativar%20o%20Plano%20PRO%20do%20Torozin!)\n"
+            f"* **E-mail da sua conta:** `{usuario['email']}`"
+        )
+    st.stop()
+
+# ==============================================================================
+# 3. SINCRONIZAÇÃO DA BASE PARQUET (HUGGING FACE)
+# ==============================================================================
 ARQUIVO_PARQUET = "leads_rj_completo.parquet"
-ARQUIVO_CONTATOS = "contatos_leads.csv"
-ARQUIVO_CONFIG_WPP = "config_whatsapp.json"
-HF_REPO_ID = st.secrets.get("HF_REPO_ID", "torozin/base-cnpj-rj")
 HF_TOKEN = st.secrets.get("HF_TOKEN", "")
 
 if not os.path.exists(ARQUIVO_PARQUET):
     url_parquet = st.secrets.get("PARQUET_URL", "")
     if url_parquet:
-        with st.spinner("Sincronizando base de dados do Estado do RJ..."):
+        with st.spinner("O Torozin está sincronizando a base de dados do Estado do RJ..."):
             req = urllib.request.Request(url_parquet)
             if HF_TOKEN:
                 req.add_header("Authorization", f"Bearer {HF_TOKEN}")
@@ -284,126 +308,78 @@ if not os.path.exists(ARQUIVO_PARQUET):
         st.error("Base de dados não encontrada e 'PARQUET_URL' não configurado.")
         st.stop()
 
-# --- PERSISTÊNCIA DE CONTATOS (HUGGING FACE + LOCAL) ---
-COLUNAS_CONTATOS = ["cnpj", "empresa", "status", "data_retorno", "observacao", "usuario", "data_contato"]
+# ==============================================================================
+# 4. CONTROLE DE TAREFAS ISOLADO POR USUÁRIO (SUPABASE)
+# ==============================================================================
+COLUNAS_CONTATOS = ["cnpj", "empresa", "status", "data_retorno", "observacao", "data_contato"]
 
-def garantir_colunas_contatos(df_c: pd.DataFrame) -> pd.DataFrame:
-    for col in COLUNAS_CONTATOS:
-        if col not in df_c.columns:
-            df_c[col] = ""
-    return df_c[COLUNAS_CONTATOS].fillna("")
+def carregar_tarefas_df(forcar_reload: bool = False) -> pd.DataFrame:
+    if not forcar_reload and st.session_state.get("tarefas_user_id") == user_id_atual and "df_tarefas_cache" in st.session_state:
+        return st.session_state["df_tarefas_cache"]
 
-def carregar_contatos():
-    if "df_contatos" in st.session_state:
-        return garantir_colunas_contatos(st.session_state["df_contatos"])
+    registros = listar_tarefas_usuario(user_id_atual)
+    if not registros:
+        df_c = pd.DataFrame(columns=COLUNAS_CONTATOS)
+    else:
+        linhas = []
+        for r in registros:
+            dt_ret = ""
+            if r.get("data_retorno"):
+                try:
+                    dt_ret = datetime.strptime(str(r["data_retorno"])[:10], "%Y-%m-%d").strftime("%d/%m/%Y")
+                except ValueError:
+                    dt_ret = str(r["data_retorno"])
 
-    df_c = pd.DataFrame(columns=COLUNAS_CONTATOS)
-    try:
-        if HF_TOKEN:
-            caminho_baixado = hf_hub_download(
-                repo_id=HF_REPO_ID,
-                filename=ARQUIVO_CONTATOS,
-                repo_type="dataset",
-                token=HF_TOKEN,
-                force_download=True
-            )
-            df_c = pd.read_csv(caminho_baixado, dtype=str).fillna("")
-        elif os.path.exists(ARQUIVO_CONTATOS):
-            df_c = pd.read_csv(ARQUIVO_CONTATOS, dtype=str).fillna("")
-    except Exception:
-        if os.path.exists(ARQUIVO_CONTATOS):
-            df_c = pd.read_csv(ARQUIVO_CONTATOS, dtype=str).fillna("")
+            dt_att = ""
+            if r.get("atualizado_em"):
+                try:
+                    dt_iso = str(r["atualizado_em"]).replace("Z", "+00:00")
+                    dt_att = datetime.fromisoformat(dt_iso).strftime("%d/%m/%Y %H:%M")
+                except ValueError:
+                    dt_att = str(r["atualizado_em"])[:16]
 
-    df_c = garantir_colunas_contatos(df_c)
-    st.session_state["df_contatos"] = df_c
+            linhas.append({
+                "cnpj": str(r.get("cnpj", "")),
+                "empresa": str(r.get("nome_empresa", "")),
+                "status": str(r.get("status_contato", "")),
+                "data_retorno": dt_ret,
+                "observacao": str(r.get("observacao", "") or ""),
+                "data_contato": dt_att,
+            })
+        df_c = pd.DataFrame(linhas, columns=COLUNAS_CONTATOS).fillna("")
+
+    st.session_state["tarefas_user_id"] = user_id_atual
+    st.session_state["df_tarefas_cache"] = df_c
     return df_c
 
-def salvar_contato(cnpj, empresa, status, data_retorno, observacao, usuario):
-    df_c = carregar_contatos().copy()
-    agora = datetime.now().strftime("%d/%m/%Y %H:%M")
+def salvar_contato_usuario(cnpj: str, empresa: str, status: str, data_retorno_str: str, observacao: str):
+    if status == "Remover Marcação (Pendente)":
+        remover_tarefa_usuario(user_id_atual, cnpj)
+    else:
+        data_iso = None
+        if data_retorno_str:
+            try:
+                data_iso = datetime.strptime(data_retorno_str.strip(), "%d/%m/%Y").strftime("%Y-%m-%d")
+            except ValueError:
+                data_iso = None
 
-    df_c = df_c[df_c["cnpj"] != str(cnpj)]
-
-    if status != "Remover Marcação (Pendente)":
-        novo = pd.DataFrame([{
-            "cnpj": str(cnpj),
-            "empresa": str(empresa),
-            "status": str(status),
-            "data_retorno": str(data_retorno).strip(),
-            "observacao": str(observacao).strip(),
-            "usuario": str(usuario),
-            "data_contato": agora
-        }])
-        df_c = pd.concat([novo, df_c], ignore_index=True)
-
-    df_c = garantir_colunas_contatos(df_c)
-    df_c.to_csv(ARQUIVO_CONTATOS, index=False, encoding="utf-8-sig")
-    st.session_state["df_contatos"] = df_c
-
-    if HF_TOKEN:
-        api = HfApi(token=HF_TOKEN)
-        api.upload_file(
-            path_or_fileobj=ARQUIVO_CONTATOS,
-            path_in_repo=ARQUIVO_CONTATOS,
-            repo_id=HF_REPO_ID,
-            repo_type="dataset",
-            commit_message=f"Contato registrado: {cnpj} ({usuario})"
+        salvar_tarefa_usuario(
+            user_id=user_id_atual,
+            cnpj=cnpj,
+            nome_empresa=empresa,
+            status_contato=status,
+            data_retorno=data_iso,
+            observacao=observacao,
         )
+    carregar_tarefas_df(forcar_reload=True)
 
-# --- PERSISTÊNCIA DA MENSAGEM PADRÃO DO WHATSAPP ---
+df_contatos = carregar_tarefas_df()
+
+# --- CONFIGURAÇÃO DE MENSAGEM PADRÃO DO WHATSAPP (POR SESSÃO DE USUÁRIO) ---
 MENSAGEM_WPP_PADRAO = "Olá {socio}, tudo bem? Gostaria de falar com o responsável pela empresa {empresa}."
-
-def carregar_config_whatsapp() -> dict:
-    if "config_wpp" in st.session_state:
-        return st.session_state["config_wpp"]
-
-    cfg = {"habilitado": True, "template": MENSAGEM_WPP_PADRAO}
-    try:
-        if HF_TOKEN:
-            caminho_cfg = hf_hub_download(
-                repo_id=HF_REPO_ID,
-                filename=ARQUIVO_CONFIG_WPP,
-                repo_type="dataset",
-                token=HF_TOKEN,
-                force_download=True
-            )
-            with open(caminho_cfg, "r", encoding="utf-8") as f:
-                dados = json.load(f)
-                cfg["habilitado"] = bool(dados.get("habilitado", True))
-                cfg["template"] = str(dados.get("template", MENSAGEM_WPP_PADRAO))
-        elif os.path.exists(ARQUIVO_CONFIG_WPP):
-            with open(ARQUIVO_CONFIG_WPP, "r", encoding="utf-8") as f:
-                dados = json.load(f)
-                cfg["habilitado"] = bool(dados.get("habilitado", True))
-                cfg["template"] = str(dados.get("template", MENSAGEM_WPP_PADRAO))
-    except Exception:
-        if os.path.exists(ARQUIVO_CONFIG_WPP):
-            with open(ARQUIVO_CONFIG_WPP, "r", encoding="utf-8") as f:
-                dados = json.load(f)
-                cfg["habilitado"] = bool(dados.get("habilitado", True))
-                cfg["template"] = str(dados.get("template", MENSAGEM_WPP_PADRAO))
-
-    st.session_state["config_wpp"] = cfg
-    return cfg
-
-def salvar_config_whatsapp(habilitado: bool, template: str):
-    cfg = {"habilitado": bool(habilitado), "template": str(template).strip()}
-    with open(ARQUIVO_CONFIG_WPP, "w", encoding="utf-8") as f:
-        json.dump(cfg, f, ensure_ascii=False, indent=2)
-    st.session_state["config_wpp"] = cfg
-
-    if HF_TOKEN:
-        api = HfApi(token=HF_TOKEN)
-        api.upload_file(
-            path_or_fileobj=ARQUIVO_CONFIG_WPP,
-            path_in_repo=ARQUIVO_CONFIG_WPP,
-            repo_id=HF_REPO_ID,
-            repo_type="dataset",
-            commit_message="Atualização de mensagem padrão WhatsApp"
-        )
-
-df_contatos = carregar_contatos()
-config_wpp = carregar_config_whatsapp()
+if "config_wpp" not in st.session_state:
+    st.session_state["config_wpp"] = {"habilitado": True, "template": MENSAGEM_WPP_PADRAO}
+config_wpp = st.session_state["config_wpp"]
 
 def formatar_mensagem_whatsapp(template: str, empresa: str, socio: str, bairro: str, cidade: str) -> str:
     primeiro_nome = (
@@ -542,7 +518,7 @@ with st.container(border=True):
         bairro_selecionado = bairro_label.rsplit(" (", 1)[0] if bairro_label != "Todos" else "Todos"
     with col_st:
         filtro_contato = st.selectbox(
-            "Status de Contato",
+            "Meus Contatos (Status)",
             [
                 "Todos",
                 "Apenas Não Contatados",
@@ -679,7 +655,6 @@ with st.container(border=True):
                 ["Todas"] + listar_opcoes_distintas("atividade_principal", cidade_selecionada, bairro_selecionado)
             )
 
-# Alerta explicativo sempre que o filtro por Sócio Multi-CNPJ estiver ativo
 if "Sócio" in filtro_grupo_economico:
     st.warning(
         "**Nota sobre identificação por Sócio-Administrador:** Como os dados públicos da Receita Federal não exibem o CPF completo, "
@@ -745,7 +720,6 @@ if somente_celular:
 if somente_com_socio:
     condicoes.append("socio_administrador IS NOT NULL AND TRIM(socio_administrador) != '' AND LOWER(socio_administrador) NOT LIKE '%não%'")
 
-# Filtro avançado de Grupo Econômico (Raiz CNPJ) e/ou Sócio Multi-CNPJ
 cond_raiz_multi = f"""
     SPLIT_PART(cnpj, '/', 1) IN (
         SELECT SPLIT_PART(cnpj, '/', 1)
@@ -862,16 +836,16 @@ total_filtrado = query_scalar(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {
 
 m1, m2, m3, m4 = st.columns(4)
 m1.metric("Empresas Filtradas", f"{total_filtrado:,}".replace(",", "."))
-m2.metric("Total Já Contatados", f"{len(df_contatos):,}".replace(",", "."))
-m3.metric("Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
-m4.metric("Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()):,}".replace(",", "."))
+m2.metric("Meus Leads Contatados", f"{len(df_contatos):,}".replace(",", "."))
+m3.metric("Meus Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
+m4.metric("Meus Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()):,}".replace(",", "."))
 
-# --- NAVEGAÇÃO EM ABAS COM DESTAQUE VISUAL E ÍCONES MATERIAL ---
+# --- NAVEGAÇÃO EM ABAS ---
 aba_operacao, aba_mapa, aba_whatsapp, aba_relatorios = st.tabs([
     ":material/list_alt: Lista & Atendimento",
     ":material/map: Mapa Geográfico",
     ":material/chat: Mensagem WhatsApp",
-    ":material/analytics: Exportação & Desempenho"
+    ":material/analytics: Exportação & Minhas Tarefas"
 ])
 
 # ==============================================================================
@@ -903,7 +877,7 @@ with aba_mapa:
     else:
         lat_centro, lon_centro, zoom_inicial = -22.9068, -43.1729, 10
 
-    mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="OpenStreetMap")
+    mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="CartoDB positron")
 
     if raio_km_valor is not None:
         folium.Marker(
@@ -922,7 +896,7 @@ with aba_mapa:
     for _, row in pontos_unicos.iterrows():
         qtd = int(row['qtd_empresas'])
         raio = 7 if qtd == 1 else (9 if qtd <= 5 else (11 if qtd <= 20 else 14))
-        cor = "#0F62FE" if qtd == 1 else "#d9534f"
+        cor = "#0F62FE" if qtd == 1 else "#E11D48"
         texto_tooltip = (
             f"1 empresa: {row['exemplo_empresa']} (Clique para filtrar)"
             if qtd == 1 else
@@ -1069,7 +1043,7 @@ with aba_operacao:
                 st.session_state["cnpj_selecionado_tabela"] = df_previa.iloc[idx_sel]["CNPJ"]
 
     with col_atendimento:
-        st.subheader("Atendimento & Registro")
+        st.subheader("Atendimento & Minhas Anotações")
 
         if not df_previa.empty:
             opcoes_leads = [
@@ -1109,16 +1083,15 @@ with aba_operacao:
             idx_status_padrao = 0
             obs_anterior = ""
             retorno_anterior_date = None
-            info_ultimo_contato = "Nenhum contato registrado ainda."
+            info_ultimo_contato = "Nenhum registro seu neste lead ainda."
 
             reg_existente = df_contatos[df_contatos["cnpj"] == cnpj_atual_form]
             if not reg_existente.empty:
                 st_salvo = reg_existente.iloc[0]["status"]
                 obs_anterior = reg_existente.iloc[0]["observacao"]
                 dt_salva = reg_existente.iloc[0]["data_contato"]
-                usr_salvo = reg_existente.iloc[0]["usuario"]
                 ret_salvo = reg_existente.iloc[0]["data_retorno"]
-                info_ultimo_contato = f"Último contato: {dt_salva} por {usr_salvo}"
+                info_ultimo_contato = f"Sua última atuação: {dt_salva}"
                 if st_salvo in status_opcoes:
                     idx_status_padrao = status_opcoes.index(st_salvo)
                 if ret_salvo:
@@ -1235,7 +1208,7 @@ with aba_operacao:
 
             with st.form(key=f"form_contato_{cnpj_atual_form}"):
                 status_escolhido = st.selectbox(
-                    "Resultado do Contato",
+                    "Resultado do Contato (Visível apenas para você)",
                     options=status_opcoes,
                     index=idx_status_padrao
                 )
@@ -1249,25 +1222,24 @@ with aba_operacao:
                     format="DD/MM/YYYY"
                 )
                 obs_texto = st.text_area(
-                    "Observação",
+                    "Observação Privada",
                     value=obs_anterior,
                     height=80,
                     placeholder="Ex.: Falado com sócio, retornar na quinta-feira..."
                 )
-                btn_salvar = st.form_submit_button("Salvar Registro", icon=":material/save:", use_container_width=True)
+                btn_salvar = st.form_submit_button("Salvar Minha Tarefa", icon=":material/save:", use_container_width=True)
 
                 if btn_salvar:
                     data_ret_str = data_ret_input.strftime("%d/%m/%Y") if agendar_retorno else ""
-                    with st.spinner("Salvando na nuvem..."):
-                        salvar_contato(
+                    with st.spinner("Salvando na sua conta..."):
+                        salvar_contato_usuario(
                             cnpj=cnpj_atual_form,
                             empresa=linha_cliente["Empresa"],
                             status=status_escolhido,
-                            data_retorno=data_ret_str,
-                            observacao=obs_texto,
-                            usuario=st.session_state["usuario_atual"]
+                            data_retorno_str=data_ret_str,
+                            observacao=obs_texto
                         )
-                    st.success("Contato registrado com sucesso!")
+                    st.success("Tarefa salva exclusivamente na sua conta!")
                     st.rerun()
         else:
             st.info("Nenhum lead encontrado para os filtros selecionados.")
@@ -1312,55 +1284,40 @@ with aba_whatsapp:
         else:
             st.warning("Função desabilitada: ao clicar em WhatsApp, a conversa abrirá sem texto preenchido.")
 
-        if st.button("Salvar Parametrização do WhatsApp", icon=":material/save:", use_container_width=True):
-            with st.spinner("Salvando configuração na nuvem..."):
-                salvar_config_whatsapp(wpp_habilitado_ui, wpp_template_ui)
-            st.success("Configuração do WhatsApp atualizada e aplicada para toda a equipe!")
+        if st.button("Aplicar Mensagem do WhatsApp", icon=":material/save:", use_container_width=True):
+            st.session_state["config_wpp"] = {
+                "habilitado": bool(wpp_habilitado_ui),
+                "template": str(wpp_template_ui).strip()
+            }
+            st.success("Mensagem padrão atualizada para a sua sessão!")
             st.rerun()
 
 # ==============================================================================
-# ABA 4: EXPORTAÇÃO & DESEMPENHO DO TIME
+# ABA 4: EXPORTAÇÃO (EXCLUSIVO PRO) & MINHAS TAREFAS SALVAS
 # ==============================================================================
 with aba_relatorios:
     st.subheader("Exportação da Base Filtrada")
-    LIMITE_EXPORTACAO = 50000
-    if total_tabela > LIMITE_EXPORTACAO:
-        st.warning(f"O filtro atual possui {total_tabela:,} registros. Refine por Bairro, Rua ou Atividade para liberar a exportação (limite de 50.000 linhas na nuvem).".replace(",", "."))
-    else:
-        col_b1, col_b2, _ = st.columns([1.2, 1.2, 2.6])
-        with col_b1:
-            if st.button(f"Preparar CSV ({total_tabela:,} linhas)".replace(",", "."), icon=":material/table_view:", use_container_width=True):
-                df_exp = query_df(f"""
-                    SELECT
-                        cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
-                        socio_administrador AS "Sócio-Administrador",
-                        telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
-                        classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
-                        data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
-                        bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
-                    FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
-                    ORDER BY {clausula_order}
-                """, params)
-                if not df_contatos.empty:
-                    df_exp = df_exp.merge(
-                        df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao", "usuario"]],
-                        left_on="CNPJ", right_on="cnpj", how="left"
-                    ).drop(columns=["cnpj"])
-                csv_data = df_exp.to_csv(index=False, sep=';', encoding='utf-8-sig').encode('utf-8-sig')
-                del df_exp
-                gc.collect()
-                st.download_button(
-                    label="Baixar Arquivo CSV",
-                    data=csv_data,
-                    file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.csv",
-                    mime="text/csv",
-                    icon=":material/download:",
-                    use_container_width=True
-                )
 
-        with col_b2:
-            if total_tabela <= 15000:
-                if st.button(f"Preparar Excel ({total_tabela:,} linhas)".replace(",", "."), icon=":material/description:", use_container_width=True):
+    if not usuario["pode_exportar"]:
+        with st.container(border=True):
+            st.warning("🔒 **Recurso Exclusivo para Assinantes do Plano PRO**")
+            st.write(
+                "Durante o período de teste gratuito de 7 dias, você pode navegar livremente pelo mapa, "
+                "aplicar todos os filtros, registrar suas tarefas e abordar leads no WhatsApp. "
+                "O download de planilhas em **CSV e Excel** é liberado imediatamente ao ativar o **Plano PRO**."
+            )
+            st.markdown(
+                "📲 **Quer liberar o download agora?** Fale no WhatsApp: "
+                "[(21) 99248-0808](https://wa.me/5521992480808?text=Ol%C3%A1%2C%20quero%20liberar%20a%20exporta%C3%A7%C3%A3o%20PRO%20no%20Torozin!)"
+            )
+    else:
+        LIMITE_EXPORTACAO = 50000
+        if total_tabela > LIMITE_EXPORTACAO:
+            st.warning(f"O filtro atual possui {total_tabela:,} registros. Refine por Bairro, Rua ou Atividade para liberar a exportação (limite de 50.000 linhas na nuvem).".replace(",", "."))
+        else:
+            col_b1, col_b2, _ = st.columns([1.2, 1.2, 2.6])
+            with col_b1:
+                if st.button(f"Preparar CSV ({total_tabela:,} linhas)".replace(",", "."), icon=":material/table_view:", use_container_width=True):
                     df_exp = query_df(f"""
                         SELECT
                             cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
@@ -1374,55 +1331,81 @@ with aba_relatorios:
                     """, params)
                     if not df_contatos.empty:
                         df_exp = df_exp.merge(
-                            df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao", "usuario"]],
+                            df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao"]],
                             left_on="CNPJ", right_on="cnpj", how="left"
                         ).drop(columns=["cnpj"])
-                    buf = io.BytesIO()
-                    with pd.ExcelWriter(buf, engine='openpyxl') as writer:
-                        df_exp.to_excel(writer, index=False, sheet_name='Leads')
+                    csv_data = df_exp.to_csv(index=False, sep=';', encoding='utf-8-sig').encode('utf-8-sig')
                     del df_exp
                     gc.collect()
                     st.download_button(
-                        label="Baixar Arquivo Excel",
-                        data=buf.getvalue(),
-                        file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.xlsx",
-                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        label="Baixar Arquivo CSV",
+                        data=csv_data,
+                        file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.csv",
+                        mime="text/csv",
                         icon=":material/download:",
                         use_container_width=True
                     )
-            else:
-                st.caption("Excel liberado até 15 mil linhas (use CSV acima disso).")
+
+            with col_b2:
+                if total_tabela <= 15000:
+                    if st.button(f"Preparar Excel ({total_tabela:,} linhas)".replace(",", "."), icon=":material/description:", use_container_width=True):
+                        df_exp = query_df(f"""
+                            SELECT
+                                cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
+                                socio_administrador AS "Sócio-Administrador",
+                                telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
+                                classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
+                                data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
+                                bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
+                            FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
+                            ORDER BY {clausula_order}
+                        """, params)
+                        if not df_contatos.empty:
+                            df_exp = df_exp.merge(
+                                df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao"]],
+                                left_on="CNPJ", right_on="cnpj", how="left"
+                            ).drop(columns=["cnpj"])
+                        buf = io.BytesIO()
+                        with pd.ExcelWriter(buf, engine='openpyxl') as writer:
+                            df_exp.to_excel(writer, index=False, sheet_name='Leads')
+                        del df_exp
+                        gc.collect()
+                        st.download_button(
+                            label="Baixar Arquivo Excel",
+                            data=buf.getvalue(),
+                            file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.xlsx",
+                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                            icon=":material/download:",
+                            use_container_width=True
+                        )
+                else:
+                    st.caption("Excel liberado até 15 mil linhas (use CSV acima disso).")
 
     st.divider()
-    st.subheader("Desempenho da Equipe & Histórico de Contatos")
+    st.subheader("Minhas Tarefas & Histórico Privado de Contatos")
+    st.caption("Apenas você visualiza as informações abaixo.")
     if df_contatos.empty:
-        st.info("Ainda não há contatos registrados na base.")
+        st.info("Você ainda não registrou nenhum atendimento. Selecione um lead na aba Lista & Atendimento para começar.")
     else:
-        c_res1, c_res2 = st.columns(2)
+        c_res1, c_res2 = st.columns([1, 2])
         with c_res1:
-            st.markdown("**Contatos por Status**")
+            st.markdown("**Resumo por Status**")
             df_st_grp = df_contatos["status"].value_counts().reset_index()
             df_st_grp.columns = ["Status", "Quantidade"]
             st.dataframe(df_st_grp, use_container_width=True, hide_index=True)
         with c_res2:
-            st.markdown("**Produtividade por Usuário**")
-            df_usr_grp = df_contatos["usuario"].value_counts().reset_index()
-            df_usr_grp.columns = ["Usuário", "Contatos Realizados"]
-            st.dataframe(df_usr_grp, use_container_width=True, hide_index=True)
-
-        st.markdown("**Últimos Contatos Registrados**")
-        st.dataframe(
-            df_contatos.rename(columns={
-                "cnpj": "CNPJ",
-                "empresa": "Empresa",
-                "status": "Status",
-                "data_retorno": "Retorno Agendado",
-                "observacao": "Observação",
-                "usuario": "Usuário",
-                "data_contato": "Data do Contato"
-            }),
-            use_container_width=True,
-            hide_index=True
-        )
+            st.markdown("**Meus Contatos Registrados**")
+            st.dataframe(
+                df_contatos.rename(columns={
+                    "cnpj": "CNPJ",
+                    "empresa": "Empresa",
+                    "status": "Status",
+                    "data_retorno": "Retorno Agendado",
+                    "observacao": "Observação",
+                    "data_contato": "Data do Registro"
+                }),
+                use_container_width=True,
+                hide_index=True
+            )
 
 gc.collect()
