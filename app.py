@@ -17,6 +17,8 @@ from auth_db import (
     cadastrar_usuario,
     autenticar_usuario,
     reenviar_email_confirmacao,
+    solicitar_recuperacao_senha,
+    concluir_redefinicao_senha,
     verificar_status_acesso,
     listar_tarefas_usuario,
     salvar_tarefa_usuario,
@@ -43,7 +45,7 @@ SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 
 
 st.markdown("""
 <style>
-    /* 1. Fundo da página com trilha de pegadas parando na borda direita do quadro */
+    /* 1. Fundo cinza-azulado com trilha de pegadas vindo do canto inferior direito até a borda do quadro */
     .stApp {
         background-color: #E2E8F0;
         background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 900' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='%2394A3B8' fill-opacity='0.45'%3E%3Cg transform='translate(1360, 845) rotate(-42)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1250, 785) rotate(-52)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1180, 685) rotate(-38)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1070, 625) rotate(-48)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1010, 525) rotate(-35)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
@@ -53,7 +55,7 @@ st.markdown("""
         background-attachment: fixed;
     }
 
-    /* Mascote Torozin apoiado no topo do quadro */
+    /* Mascote Torozin apoiado na borda superior do quadro */
     .torozin-mascote-topo {
         display: flex;
         justify-content: center;
@@ -70,7 +72,7 @@ st.markdown("""
         filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.16));
     }
 
-    /* 2. Força fundo BRANCO SÓLIDO opaco em TODOS os containers com borda (cobre o fundo 100%) */
+    /* 2. Quadro de Login e Cartões com fundo BRANCO SÓLIDO opaco */
     div[data-testid="stVerticalBlockBorderWrapper"],
     div[data-testid="stVerticalBlock"][style*="border"],
     div[class*="st-emotion-cache"][style*="border"] {
@@ -281,11 +283,23 @@ if "gps_lat" in st.query_params and "gps_lon" in st.query_params:
         pass
 
 # ==============================================================================
-# 1. TELA DE AUTENTICAÇÃO (LOGIN & CADASTRO COM 7 DIAS GRÁTIS)
+# 1. TELA DE AUTENTICAÇÃO (LOGIN, CADASTRO 7 DIAS GRÁTIS & RECUPERAÇÃO DE SENHA)
 # ==============================================================================
 if st.session_state["usuario"] is None:
     if "modo_auth" not in st.session_state:
         st.session_state["modo_auth"] = "entrar"
+
+    # Detecta retorno do link de recuperação de senha via URL (?code=... ou ?token_hash=...)
+    code_url = st.query_params.get("code", "")
+    token_recuperacao = st.query_params.get("token_hash", "")
+    if code_url:
+        st.session_state["token_recuperacao_ativo"] = code_url
+        st.session_state["eh_pkce_code"] = True
+        st.session_state["modo_auth"] = "redefinir_senha"
+    elif token_recuperacao:
+        st.session_state["token_recuperacao_ativo"] = token_recuperacao
+        st.session_state["eh_pkce_code"] = False
+        st.session_state["modo_auth"] = "redefinir_senha"
 
     col_esq, col_centro, col_dir = st.columns([1.15, 1.3, 1.15])
     with col_centro:
@@ -309,72 +323,114 @@ if st.session_state["usuario"] is None:
                 unsafe_allow_html=True,
             )
 
-            # Botões lado a lado idênticos ao seu protótipo (Azul = Entrar | Vermelho = Crie sua conta grátis)
-            c_btn1, c_btn2 = st.columns([1, 1.85])
-            with c_btn1:
-                if st.button("Entrar", key="btn_tab_entrar", use_container_width=True):
-                    st.session_state["modo_auth"] = "entrar"
-                    st.rerun()
-            with c_btn2:
-                if st.button("Crie sua conta grátis (7 dias)", key="btn_tab_cadastrar", use_container_width=True):
-                    st.session_state["modo_auth"] = "cadastrar"
-                    st.rerun()
-
-            if st.session_state["modo_auth"] == "entrar":
-                with st.form("form_login"):
-                    email_login = st.text_input("E-mail cadastrado", placeholder="seuemail@empresa.com.br")
-                    senha_login = st.text_input("Senha", type="password", placeholder="••••••••")
-                    if st.form_submit_button("Acessar Plataforma", use_container_width=True):
-                        if not email_login or not senha_login:
-                            st.warning("Informe seu e-mail e senha.")
+            # TELA ESPECIAL QUANDO O USUÁRIO CLICA NO LINK DE REDEFINIÇÃO DO E-MAIL
+            if st.session_state["modo_auth"] == "redefinir_senha" and st.session_state.get("token_recuperacao_ativo"):
+                st.subheader("🔑 Criar Nova Senha")
+                with st.form("form_nova_senha"):
+                    nova_s1 = st.text_input("Nova Senha (mín. 6 caracteres)", type="password")
+                    nova_s2 = st.text_input("Confirme a Nova Senha", type="password")
+                    if st.form_submit_button("Salvar Nova Senha", use_container_width=True):
+                        if nova_s1 != nova_s2:
+                            st.error("As senhas digitadas não coincidem.")
                         else:
-                            ok, resultado = autenticar_usuario(email_login, senha_login)
-                            if ok:
-                                st.session_state["usuario"] = resultado
-                                st.rerun()
+                            ok_rec, msg_rec = concluir_redefinicao_senha(
+                                st.session_state["token_recuperacao_ativo"],
+                                nova_s1,
+                                st.session_state.get("eh_pkce_code", True),
+                            )
+                            if ok_rec:
+                                st.session_state["token_recuperacao_ativo"] = None
+                                st.session_state["modo_auth"] = "entrar"
+                                st.query_params.clear()
+                                st.success(msg_rec)
                             else:
-                                st.error(resultado)
+                                st.error(msg_rec)
 
-                with st.expander("Não recebeu o e-mail de ativação?"):
-                    email_reenvio = st.text_input("Digite seu e-mail cadastrado", key="reenvio_email")
-                    if st.button("Reenviar link de confirmação", use_container_width=True):
-                        if email_reenvio:
-                            _, msg_r = reenviar_email_confirmacao(email_reenvio)
-                            st.info(msg_r)
-                        else:
-                            st.warning("Informe o e-mail acima.")
+                if st.button("Voltar para o Login", use_container_width=True):
+                    st.session_state["token_recuperacao_ativo"] = None
+                    st.session_state["modo_auth"] = "entrar"
+                    st.query_params.clear()
+                    st.rerun()
 
             else:
-                st.markdown(
-                    """
-                    <div style="background-color: #FEF2F2; border: 1.5px solid #FECACA; border-radius: 10px;
-                                padding: 10px 14px; margin-bottom: 10px; text-align: center;">
-                        <span style="color: #B91C1C; font-weight: 800; font-size: 13.5px; display: block;">
-                            🎁 7 Dias Grátis — Sem Cartão de Crédito
-                        </span>
-                        <span style="color: #7F1D1D; font-size: 12px;">
-                            Explore +2,29 milhões de empresas no RJ e aborde direto no WhatsApp.
-                        </span>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-                with st.form("form_cadastro"):
-                    nome_cad = st.text_input("Nome Completo ou Razão Social *")
-                    doc_cad = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado")
-                    email_cad = st.text_input("Seu melhor E-mail *")
-                    whats_cad = st.text_input("WhatsApp com DDD *", placeholder="(21) 99999-9999")
-                    senha_cad = st.text_input("Crie uma Senha (mín. 6 caracteres) *", type="password")
+                # Botões lado a lado (Azul = Entrar | Vermelho = Crie sua conta grátis)
+                c_btn1, c_btn2 = st.columns([1, 1.85])
+                with c_btn1:
+                    if st.button("Entrar", key="btn_tab_entrar", use_container_width=True):
+                        st.session_state["modo_auth"] = "entrar"
+                        st.rerun()
+                with c_btn2:
+                    if st.button("Crie sua conta grátis (7 dias)", key="btn_tab_cadastrar", use_container_width=True):
+                        st.session_state["modo_auth"] = "cadastrar"
+                        st.rerun()
 
-                    if st.form_submit_button("Começar meus 7 Dias Grátis", use_container_width=True):
-                        if not (nome_cad and doc_cad and email_cad and whats_cad and senha_cad):
-                            st.warning("Todos os campos marcados com * são obrigatórios.")
-                        else:
-                            ok, msg = cadastrar_usuario(nome_cad, email_cad, doc_cad, whats_cad, senha_cad)
-                            if ok:
-                                st.success(msg)
+                if st.session_state["modo_auth"] == "entrar":
+                    with st.form("form_login"):
+                        email_login = st.text_input("E-mail cadastrado", placeholder="seuemail@empresa.com.br")
+                        senha_login = st.text_input("Senha", type="password", placeholder="••••••••")
+                        if st.form_submit_button("Acessar Plataforma", use_container_width=True):
+                            if not email_login or not senha_login:
+                                st.warning("Informe seu e-mail e senha.")
                             else:
-                                st.error(msg)
+                                ok, resultado = autenticar_usuario(email_login, senha_login)
+                                if ok:
+                                    st.session_state["usuario"] = resultado
+                                    st.rerun()
+                                else:
+                                    st.error(resultado)
+
+                    with st.expander("Esqueci minha senha"):
+                        email_rec = st.text_input("Informe seu e-mail cadastrado", key="rec_email_input")
+                        if st.button("Enviar link de recuperação", key="btn_enviar_rec", use_container_width=True):
+                            if email_rec:
+                                ok_s, msg_s = solicitar_recuperacao_senha(email_rec)
+                                if ok_s:
+                                    st.success(msg_s)
+                                else:
+                                    st.error(msg_s)
+                            else:
+                                st.warning("Digite o e-mail acima.")
+
+                    with st.expander("Não recebeu o e-mail de ativação?"):
+                        email_reenvio = st.text_input("Digite seu e-mail cadastrado", key="reenvio_email")
+                        if st.button("Reenviar link de confirmação", use_container_width=True):
+                            if email_reenvio:
+                                _, msg_r = reenviar_email_confirmacao(email_reenvio)
+                                st.info(msg_r)
+                            else:
+                                st.warning("Informe o e-mail acima.")
+
+                else:
+                    st.markdown(
+                        """
+                        <div style="background-color: #FEF2F2; border: 1.5px solid #FECACA; border-radius: 10px;
+                                    padding: 10px 14px; margin-bottom: 10px; text-align: center;">
+                            <span style="color: #B91C1C; font-weight: 800; font-size: 13.5px; display: block;">
+                                🎁 7 Dias Grátis — Sem Cartão de Crédito
+                            </span>
+                            <span style="color: #7F1D1D; font-size: 12px;">
+                                Explore +2,29 milhões de empresas no RJ e aborde direto no WhatsApp.
+                            </span>
+                        </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+                    with st.form("form_cadastro"):
+                        nome_cad = st.text_input("Nome Completo ou Razão Social *")
+                        doc_cad = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado")
+                        email_cad = st.text_input("Seu melhor E-mail *")
+                        whats_cad = st.text_input("WhatsApp com DDD *", placeholder="(21) 99999-9999")
+                        senha_cad = st.text_input("Crie uma Senha (mín. 6 caracteres) *", type="password")
+
+                        if st.form_submit_button("Começar meus 7 Dias Grátis", use_container_width=True):
+                            if not (nome_cad and doc_cad and email_cad and whats_cad and senha_cad):
+                                st.warning("Todos os campos marcados com * são obrigatórios.")
+                            else:
+                                ok, msg = cadastrar_usuario(nome_cad, email_cad, doc_cad, whats_cad, senha_cad)
+                                if ok:
+                                    st.success(msg)
+                                else:
+                                    st.error(msg)
 
             st.markdown(
                 f"""
@@ -392,7 +448,7 @@ if st.session_state["usuario"] is None:
                 unsafe_allow_html=True,
             )
     st.stop()
-    
+
 # ==============================================================================
 # 2. VERIFICAÇÃO DE PLANO (FREE TRIAL 7 DIAS vs PRO vs EXPIRADO)
 # ==============================================================================
@@ -720,7 +776,6 @@ with st.container(border=True):
             ["Maior Score (Potencial)", "Endereço / Rua (A-Z)", "Mais Recentes Primeiro", "Mais Próximos (GPS)"]
         )
 
-    # Painel de Localização GPS quando o filtro "Perto de Mim" está ativo
     raio_km_valor = None
     if raio_km_label != "Desativado":
         raio_km_valor = float(raio_km_label.split(" ")[0])
