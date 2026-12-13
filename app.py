@@ -26,7 +26,9 @@ from auth_db import (
     remover_tarefa_usuario,
 )
 from pagamentos_gateway import (
+    VALOR_CHEIO_PRO,
     VALOR_MENSAL_PRO,
+    PERCENTUAL_DESCONTO,
     iniciar_assinatura_pro,
     cancelar_assinatura_mantendo_vigencia,
     listar_pagamentos_usuario,
@@ -119,6 +121,56 @@ st.markdown("""
     .st-key-btn_tab_cadastrar button:hover {
         background-color: #B91C1C !important;
         border-color: #B91C1C !important;
+    }
+
+    /* 4. Botão Promocional de Assinatura com Imagem/Selo "50% OFF" integrado */
+    .st-key-aba_plano_gerar button,
+    .st-key-bloqueio_gerar button {
+        background: linear-gradient(135deg, #16A34A 0%, #15803D 100%) !important;
+        color: #FFFFFF !important;
+        border: 2px solid #14532D !important;
+        border-radius: 10px !important;
+        font-weight: 800 !important;
+        font-size: 16px !important;
+        padding: 14px 20px 14px 108px !important;
+        min-height: 56px !important;
+        position: relative !important;
+        box-shadow: 0 6px 18px rgba(22, 163, 74, 0.35) !important;
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='92' height='40' viewBox='0 0 92 40'%3E%3Crect x='2' y='4' width='88' height='32' rx='8' fill='%23FACC15' stroke='%23CA8A04' stroke-width='2'/%3E%3Ctext x='46' y='25' font-family='Arial, sans-serif' font-size='14' font-weight='900' fill='%23713F12' text-anchor='middle'%3E50%25 OFF%3C/text%3E%3C/svg%3E"), linear-gradient(135deg, #16A34A 0%, #15803D 100%) !important;
+        background-repeat: no-repeat, no-repeat !important;
+        background-position: 10px center, center !important;
+        transition: transform 0.12s ease, box-shadow 0.12s ease !important;
+    }
+    .st-key-aba_plano_gerar button:hover,
+    .st-key-bloqueio_gerar button:hover {
+        transform: translateY(-1px) !important;
+        box-shadow: 0 8px 22px rgba(22, 163, 74, 0.48) !important;
+    }
+
+    /* Card de oferta "De R$ 59,90 por R$ 29,90" */
+    .oferta-box {
+        background: linear-gradient(135deg, #F0FDF4 0%, #DCFCE7 100%);
+        border: 2px solid #22C55E;
+        border-radius: 12px;
+        padding: 16px 20px;
+        margin-bottom: 14px;
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+    }
+    .oferta-badge {
+        background-color: #DC2626;
+        color: #FFFFFF;
+        font-weight: 800;
+        font-size: 12px;
+        padding: 4px 10px;
+        border-radius: 999px;
+        letter-spacing: 0.4px;
+        text-transform: uppercase;
+        display: inline-block;
+        margin-bottom: 4px;
     }
 
     /* Link clicável do WhatsApp no rodapé do login */
@@ -291,7 +343,7 @@ if "gps_lat" in st.query_params and "gps_lon" in st.query_params:
 
 
 def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str = "sub"):
-    """Componente reutilizável de assinatura (Cartão, Pix e DCC) e cancelamento mantendo vigência."""
+    """Componente reutilizável de assinatura (Cartão, Pix e DCC) com oferta De R$ 59,90 por R$ 29,90."""
     c_info1, c_info2, c_info3 = st.columns(3)
     c_info1.metric(
         "Plano Atual",
@@ -308,12 +360,37 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
 
     st.divider()
 
-    # Caso o usuário NÃO tenha renovação automática ativa -> exibe opções de contratação (Cartão, Pix, DCC)
+    # Caso o usuário NÃO tenha renovação automática ativa -> exibe oferta promocional e opções de pagamento
     if not perfil_usuario.get("renovacao_automatica"):
-        st.markdown(f"### Assinar Plano PRO — **R$ {VALOR_MENSAL_PRO:,.2f}/mês**".replace(".", ","))
-        st.write(
-            "Libere imediatamente a **exportação ilimitada em CSV e Excel**, mapa completo e abordagem direta no WhatsApp "
-            "para mais de 2,29 milhões de empresas no Rio de Janeiro."
+        preco_cheio_fmt = f"R$ {VALOR_CHEIO_PRO:,.2f}".replace(".", ",")
+        preco_promo_fmt = f"R$ {VALOR_MENSAL_PRO:,.2f}".replace(".", ",")
+
+        st.markdown(
+            f"""
+            <div class="oferta-box">
+                <div>
+                    <span class="oferta-badge">🔥 Oferta Especial • {PERCENTUAL_DESCONTO}% de Desconto</span>
+                    <h3 style="margin: 4px 0 4px 0; color: #0F172A; font-weight: 800;">
+                        Torozin PRO — Acesso Completo
+                    </h3>
+                    <p style="margin: 0; color: #334155; font-size: 13.5px;">
+                        Consulte +2,29 milhões de empresas no RJ, mapa interativo, abordagem direta no WhatsApp e exportação de listas.
+                    </p>
+                </div>
+                <div style="text-align: right; min-width: 175px;">
+                    <div style="font-size: 14px; color: #64748B;">
+                        De <span style="text-decoration: line-through; color: #DC2626; font-weight: 700;">{preco_cheio_fmt}</span> por
+                    </div>
+                    <div style="font-size: 30px; font-weight: 900; color: #15803D; line-height: 1.1;">
+                        {preco_promo_fmt}<span style="font-size: 14px; font-weight: 600; color: #334155;">/mês</span>
+                    </div>
+                    <div style="font-size: 12px; color: #166534; font-weight: 700;">
+                        Economize R$ 30,00 todos os meses
+                    </div>
+                </div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
         modalidade_ui = st.radio(
@@ -327,15 +404,19 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
             }[m],
         )
 
-        c_b1, c_b2 = st.columns([1.4, 1])
+        c_b1, c_b2 = st.columns([1.6, 1])
         with c_b1:
-            if st.button("Gerar Link de Pagamento Seguro", key=f"{chave_prefixo}_gerar", use_container_width=True):
-                with st.spinner("Gerando cobrança segura no gateway..."):
+            if st.button(
+                f"Assinar por {preco_promo_fmt}/mês (Desconto Garantido)",
+                key=f"{chave_prefixo}_gerar",
+                use_container_width=True,
+            ):
+                with st.spinner("Gerando cobrança segura com desconto..."):
                     ok_ass, dados_ass = iniciar_assinatura_pro(perfil_usuario, modalidade_ui)
                     if ok_ass and dados_ass.get("invoice_url"):
-                        st.success("Cobrança gerada! Clique abaixo para concluir o pagamento:")
+                        st.success("Cobrança promocional gerada! Clique abaixo para concluir o pagamento:")
                         st.link_button(
-                            "Abrir Tela de Pagamento (Cartão / Pix / Débito em Conta)",
+                            f"Pagar {preco_promo_fmt} Agora (Cartão / Pix / Débito em Conta)",
                             url=dados_ass["invoice_url"],
                             use_container_width=True,
                         )
@@ -582,7 +663,7 @@ if not usuario["acesso_liberado"]:
         st.subheader("🔒 Sua vigência de acesso chegou ao fim")
         st.write(
             "Para continuar acessando o mapa interativo, filtros avançados, radar de sócios e liberar a "
-            "**exportação ilimitada em CSV e Excel**, ative agora seu **Plano PRO** escolhendo Cartão, Pix ou Débito em Conta:"
+            "**exportação de leads em CSV e Excel**, aproveite nossa condição promocional abaixo:"
         )
         renderizar_checkout_pro(usuario, user_id_atual, chave_prefixo="bloqueio")
     st.stop()
@@ -1608,10 +1689,10 @@ with aba_whatsapp:
             st.rerun()
 
 # ==============================================================================
-# ABA 4: EXPORTAÇÃO (EXCLUSIVO PRO) & MINHAS TAREFAS SALVAS
+# ABA 4: EXPORTAÇÃO (EXCLUSIVO PRO — MÁXIMO 50 LEADS POR ARQUIVO) & TAREFAS
 # ==============================================================================
 with aba_relatorios:
-    st.subheader("Exportação da Base Filtrada")
+    st.subheader("Exportação da Base Filtrada (Lotes de até 50 Leads)")
 
     if not usuario["pode_exportar"]:
         with st.container(border=True):
@@ -1619,16 +1700,25 @@ with aba_relatorios:
             st.write(
                 "Durante o período de teste gratuito de 7 dias, você pode navegar livremente pelo mapa, "
                 "aplicar todos os filtros, registrar suas tarefas e abordar leads no WhatsApp. "
-                "O download de planilhas em **CSV e Excel** é liberado imediatamente ao ativar o **Plano PRO** na aba **Meu Plano & Assinatura**."
+                "O download de planilhas em **CSV e Excel** (até 50 leads por exportação) é liberado imediatamente ao ativar o **Plano PRO** na aba **Meu Plano & Assinatura**."
             )
     else:
-        LIMITE_EXPORTACAO = 50000
+        LIMITE_EXPORTACAO = 50
+        qtd_exportar = min(int(total_tabela), LIMITE_EXPORTACAO)
+
         if total_tabela > LIMITE_EXPORTACAO:
-            st.warning(f"O filtro atual possui {total_tabela:,} registros. Refine por Bairro, Rua ou Atividade para liberar a exportação (limite de 50.000 linhas na nuvem).".replace(",", "."))
+            st.info(
+                f"O filtro atual possui **{total_tabela:,}** empresas. Para manter a agilidade operacional, "
+                f"cada exportação gera os **{LIMITE_EXPORTACAO} leads mais bem ranqueados** do filtro atual "
+                f"(use os filtros de Rua, Bairro ou Score para segmentar lotes específicos).".replace(",", ".")
+            )
+
+        if qtd_exportar == 0:
+            st.warning("Nenhum lead encontrado para exportar com os filtros atuais.")
         else:
             col_b1, col_b2, _ = st.columns([1.2, 1.2, 2.6])
             with col_b1:
-                if st.button(f"Preparar CSV ({total_tabela:,} linhas)".replace(",", "."), icon=":material/table_view:", use_container_width=True):
+                if st.button(f"Preparar CSV ({qtd_exportar} leads)", icon=":material/table_view:", use_container_width=True):
                     df_exp = query_df(f"""
                         SELECT
                             cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
@@ -1639,6 +1729,7 @@ with aba_relatorios:
                             bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
                         FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
                         ORDER BY {clausula_order}
+                        LIMIT {LIMITE_EXPORTACAO}
                     """, params)
                     if not df_contatos.empty:
                         df_exp = df_exp.merge(
@@ -1658,39 +1749,37 @@ with aba_relatorios:
                     )
 
             with col_b2:
-                if total_tabela <= 15000:
-                    if st.button(f"Preparar Excel ({total_tabela:,} linhas)".replace(",", "."), icon=":material/description:", use_container_width=True):
-                        df_exp = query_df(f"""
-                            SELECT
-                                cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
-                                socio_administrador AS "Sócio-Administrador",
-                                telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
-                                classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
-                                data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
-                                bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
-                            FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
-                            ORDER BY {clausula_order}
-                        """, params)
-                        if not df_contatos.empty:
-                            df_exp = df_exp.merge(
-                                df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao"]],
-                                left_on="CNPJ", right_on="cnpj", how="left"
-                            ).drop(columns=["cnpj"])
-                        buf = io.BytesIO()
-                        with pd.ExcelWriter(buf, engine='openpyxl') as writer:
-                            df_exp.to_excel(writer, index=False, sheet_name='Leads')
-                        del df_exp
-                        gc.collect()
-                        st.download_button(
-                            label="Baixar Arquivo Excel",
-                            data=buf.getvalue(),
-                            file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.xlsx",
-                            mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                            icon=":material/download:",
-                            use_container_width=True
-                        )
-                else:
-                    st.caption("Excel liberado até 15 mil linhas (use CSV acima disso).")
+                if st.button(f"Preparar Excel ({qtd_exportar} leads)", icon=":material/description:", use_container_width=True):
+                    df_exp = query_df(f"""
+                        SELECT
+                            cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
+                            socio_administrador AS "Sócio-Administrador",
+                            telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
+                            classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
+                            data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
+                            bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
+                        FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}
+                        ORDER BY {clausula_order}
+                        LIMIT {LIMITE_EXPORTACAO}
+                    """, params)
+                    if not df_contatos.empty:
+                        df_exp = df_exp.merge(
+                            df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao"]],
+                            left_on="CNPJ", right_on="cnpj", how="left"
+                        ).drop(columns=["cnpj"])
+                    buf = io.BytesIO()
+                    with pd.ExcelWriter(buf, engine='openpyxl') as writer:
+                        df_exp.to_excel(writer, index=False, sheet_name='Leads')
+                    del df_exp
+                    gc.collect()
+                    st.download_button(
+                        label="Baixar Arquivo Excel",
+                        data=buf.getvalue(),
+                        file_name=f"leads_{cidade_selecionada.lower().replace(' ', '_')}.xlsx",
+                        mime="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                        icon=":material/download:",
+                        use_container_width=True
+                    )
 
     st.divider()
     st.subheader("Minhas Tarefas & Histórico Privado de Contatos")
