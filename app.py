@@ -43,22 +43,22 @@ SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 
 
 st.markdown("""
 <style>
-    /* 1. Fundo cinza-azulado suave com trilha de pegadas vindo do canto inferior direito e entrando por trás do quadro */
+    /* 1. Fundo da página com trilha de pegadas parando na borda direita do quadro */
     .stApp {
         background-color: #E2E8F0;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 900' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='%2394A3B8' fill-opacity='0.42'%3E%3Cg transform='translate(1335, 845) rotate(-42)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1225, 795) rotate(-52)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1155, 705) rotate(-38)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1040, 660) rotate(-48)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(970, 575) rotate(-36)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(875, 535) rotate(-45)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 900' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='%2394A3B8' fill-opacity='0.45'%3E%3Cg transform='translate(1360, 845) rotate(-42)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1250, 785) rotate(-52)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1180, 685) rotate(-38)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1070, 625) rotate(-48)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1010, 525) rotate(-35)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
         background-repeat: no-repeat;
         background-position: right bottom;
         background-size: cover;
         background-attachment: fixed;
     }
 
-    /* Mascote Torozin apoiado na borda superior do quadro */
+    /* Mascote Torozin apoiado no topo do quadro */
     .torozin-mascote-topo {
         display: flex;
         justify-content: center;
         margin-top: 0px;
-        margin-bottom: -28px;
+        margin-bottom: -26px;
         position: relative;
         z-index: 20;
     }
@@ -70,82 +70,46 @@ st.markdown("""
         filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.16));
     }
 
-    /* 2. Quadro de Login e Cartões com fundo BRANCO SÓLIDO opaco (cobre qualquer pegada atrás dele) */
-    [data-testid="stVerticalBlockBorderWrapper"],
-    div[data-testid="stVerticalBlock"]:has(> div > [data-testid="stTabs"]) {
+    /* 2. Força fundo BRANCO SÓLIDO opaco em TODOS os containers com borda (cobre o fundo 100%) */
+    div[data-testid="stVerticalBlockBorderWrapper"],
+    div[data-testid="stVerticalBlock"][style*="border"],
+    div[class*="st-emotion-cache"][style*="border"] {
         background-color: #FFFFFF !important;
-        border: 1.5px solid #CBD5E1 !important;
-        border-radius: 16px !important;
-        padding: 18px 20px !important;
-        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.14) !important;
+        border-radius: 14px !important;
+        box-shadow: 0 10px 28px rgba(15, 23, 42, 0.12) !important;
         position: relative !important;
         z-index: 10 !important;
     }
 
-    /* 3. Botões das Abas em estilo botão azul de destaque */
-    div[role="tablist"] {
-        background-color: #F1F5F9 !important;
-        padding: 6px !important;
-        border-radius: 10px !important;
-        border: 1px solid #CBD5E1 !important;
-        gap: 8px !important;
-        margin-bottom: 14px !important;
-    }
-    button[role="tab"] {
-        flex: 1 1 0% !important;
-        justify-content: center !important;
-        background-color: #DBEAFE !important;
-        color: #1E40AF !important;
-        border-radius: 8px !important;
-        padding: 11px 14px !important;
-        border: 1.5px solid #93C5FD !important;
-        box-shadow: 0 1px 3px rgba(15, 23, 42, 0.08) !important;
-        transition: all 0.15s ease-in-out !important;
-    }
-    button[role="tab"] p {
-        font-size: 14px !important;
-        font-weight: 700 !important;
-        color: #1E40AF !important;
-        margin: 0 !important;
-    }
-    button[role="tab"]:hover {
-        background-color: #BFDBFE !important;
-        border-color: #3B82F6 !important;
-    }
-    button[role="tab"][aria-selected="true"] {
+    /* 3. Botões de Navegação do Login (Azul = Entrar | Vermelho = Crie sua conta grátis) */
+    .st-key-btn_tab_entrar button {
         background-color: #0F62FE !important;
         color: #FFFFFF !important;
-        border-color: #0F62FE !important;
-        box-shadow: 0 4px 10px rgba(15, 98, 254, 0.35) !important;
+        border: 2px solid #0F62FE !important;
+        border-radius: 8px !important;
+        font-weight: 700 !important;
+        font-size: 14.5px !important;
+        padding: 10px 12px !important;
+        box-shadow: 0 2px 6px rgba(15, 98, 254, 0.3) !important;
     }
-    button[role="tab"][aria-selected="true"] p {
-        color: #FFFFFF !important;
-    }
-
-    /* Destaque contrastante na 2ª aba da tela de login ("Criar Conta Grátis (7 dias)") */
-    div[role="tablist"]:has(button[role="tab"]:nth-child(2):last-child) button[role="tab"]:nth-child(2) {
-        background-color: #FFE4E6 !important;
-        border-color: #FDA4AF !important;
-    }
-    div[role="tablist"]:has(button[role="tab"]:nth-child(2):last-child) button[role="tab"]:nth-child(2) p {
-        color: #BE123C !important;
-    }
-    div[role="tablist"]:has(button[role="tab"]:nth-child(2):last-child) button[role="tab"]:nth-child(2):hover {
-        background-color: #FECDD3 !important;
-        border-color: #E11D48 !important;
-    }
-    div[role="tablist"]:has(button[role="tab"]:nth-child(2):last-child) button[role="tab"]:nth-child(2)[aria-selected="true"] {
-        background-color: #E11D48 !important;
-        border-color: #E11D48 !important;
-        box-shadow: 0 4px 12px rgba(225, 29, 72, 0.4) !important;
-    }
-    div[role="tablist"]:has(button[role="tab"]:nth-child(2):last-child) button[role="tab"]:nth-child(2)[aria-selected="true"] p {
-        color: #FFFFFF !important;
+    .st-key-btn_tab_entrar button:hover {
+        background-color: #0353E9 !important;
+        border-color: #0353E9 !important;
     }
 
-    [data-baseweb="tab-highlight"],
-    [data-baseweb="tab-border"] {
-        display: none !important;
+    .st-key-btn_tab_cadastrar button {
+        background-color: #DC2626 !important;
+        color: #FFFFFF !important;
+        border: 2px solid #DC2626 !important;
+        border-radius: 8px !important;
+        font-weight: 700 !important;
+        font-size: 14.5px !important;
+        padding: 10px 12px !important;
+        box-shadow: 0 2px 6px rgba(220, 38, 38, 0.3) !important;
+    }
+    .st-key-btn_tab_cadastrar button:hover {
+        background-color: #B91C1C !important;
+        border-color: #B91C1C !important;
     }
 
     /* Link clicável do WhatsApp no rodapé do login */
@@ -179,6 +143,32 @@ st.markdown("""
         padding: 12px 16px;
         border-radius: 8px;
         box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+
+    /* Barra de Abas internas do sistema com destaque */
+    div[data-baseweb="tab-list"] {
+        background-color: #FFFFFF;
+        padding: 8px;
+        border-radius: 10px;
+        border: 1px solid #CBD5E1;
+        box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+        gap: 8px;
+        margin-bottom: 12px;
+    }
+    button[data-baseweb="tab"] {
+        background-color: #F1F5F9 !important;
+        color: #334155 !important;
+        border-radius: 8px !important;
+        padding: 10px 18px !important;
+        font-size: 14.5px !important;
+        font-weight: 600 !important;
+    }
+    button[data-baseweb="tab"][aria-selected="true"] {
+        background-color: #0F62FE !important;
+        color: #FFFFFF !important;
+    }
+    div[data-baseweb="tab-highlight"], div[data-baseweb="tab-border"] {
+        display: none !important;
     }
 
     /* Botões nativos principais */
