@@ -333,6 +333,25 @@ st.markdown("""
         visibility: hidden !important;
         pointer-events: none !important;
     }
+
+/* Trava movimentos acidentais e inércia lateral da tabela no celular */
+    html, body, .stApp {
+        overscroll-behavior-x: none !important;
+        overflow-x: hidden !important;
+    }
+
+    div[data-testid="stDataFrame"],
+    div[data-testid="stDataFrame"] > div {
+        overscroll-behavior: contain !important;
+        touch-action: pan-y !important;
+        max-width: 100% !important;
+    }
+
+    /* Aumenta levemente a área de toque da barra de rolagem horizontal no mobile */
+    div[data-testid="stDataFrame"] ::-webkit-scrollbar {
+        height: 8px !important;
+        width: 8px !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -1448,11 +1467,12 @@ with aba_operacao:
             f"Exibindo **{inicio_item}–{fim_item}** de **{total_tabela:,}** leads "
             f"(Página **{pagina_atual:,}** de **{total_paginas:,}**). Selecione uma linha para atender.".replace(",", ".")
         )
-
+        
+        altura_tabela_dinamica = min(960, max(180, (len(df_previa) + 1) * 35 + 12))
         evento_tabela = st.dataframe(
             df_previa,
             use_container_width=True,
-            height=420,
+            height=altura_tabela_dinamica,
             hide_index=True,
             on_select="rerun",
             selection_mode="single-row",
