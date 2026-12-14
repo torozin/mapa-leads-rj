@@ -1486,6 +1486,8 @@ with aba_operacao:
         )
         
         altura_tabela_dinamica = min(960, max(180, (len(df_previa) + 1) * 35 + 12))
+        altura_tabela_dinamica = min(960, max(180, (len(df_previa) + 1) * 35 + 12))
+
         evento_tabela = st.dataframe(
             df_previa,
             use_container_width=True,
@@ -1513,7 +1515,8 @@ with aba_operacao:
                 "CNPJ": st.column_config.TextColumn("CNPJ", width=135),
                 "Bairro": st.column_config.TextColumn("Bairro", width=120),
                 "Município": st.column_config.TextColumn("Município", width=120),
-            }
+            },
+        )
 
         c_pag1, c_pag2, c_pag3, c_pag4 = st.columns([1, 1.3, 1.3, 1])
         with c_pag1:
