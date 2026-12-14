@@ -343,6 +343,8 @@ if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 if "cnpj_selecionado_tabela" not in st.session_state:
     st.session_state["cnpj_selecionado_tabela"] = None
+if "pagina_leads" not in st.session_state:
+    st.session_state["pagina_leads"] = 1
 if "gps_lat" not in st.session_state:
     st.session_state["gps_lat"] = None
 if "gps_lon" not in st.session_state:
@@ -1080,6 +1082,7 @@ chave_filtro_atual = (
 if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
     st.session_state["ponto_clicado"] = None
     st.session_state["cnpj_selecionado_tabela"] = None
+    st.session_state["pagina_leads"] = 1
     st.session_state["ultimo_filtro"] = chave_filtro_atual
 
 condicoes = ["cidade = ?"]
@@ -1341,10 +1344,11 @@ with aba_mapa:
         if st.session_state["ponto_clicado"] != novo_ponto:
             st.session_state["ponto_clicado"] = novo_ponto
             st.session_state["cnpj_selecionado_tabela"] = None
+            st.session_state["pagina_leads"] = 1
             st.rerun()
 
 # ==============================================================================
-# ABA 1: LISTA DE LEADS & ATENDIMENTO LADO A LADO
+# ABA 1: LISTA DE LEADS (PAGINADA EM 25 LINHAS) & ATENDIMENTO LADO A LADO
 # ==============================================================================
 with aba_operacao:
     ponto_ativo = st.session_state["ponto_clicado"]
@@ -1358,13 +1362,24 @@ with aba_operacao:
             if st.button("Limpar filtro do mapa", icon=":material/filter_alt_off:", use_container_width=True):
                 st.session_state["ponto_clicado"] = None
                 st.session_state["cnpj_selecionado_tabela"] = None
+                st.session_state["pagina_leads"] = 1
                 st.rerun()
 
         clausula_tabela = f"{clausula_where} AND ABS(({expr_lat}) - {lat_c}) < 0.00015 AND ABS(({expr_lon}) - {lon_c}) < 0.00015"
     else:
         clausula_tabela = clausula_where
 
+    ITENS_POR_PAGINA = 25
     total_tabela = query_scalar(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}", params)
+    total_paginas = max(1, (int(total_tabela) + ITENS_POR_PAGINA - 1) // ITENS_POR_PAGINA)
+
+    if st.session_state["pagina_leads"] > total_paginas:
+        st.session_state["pagina_leads"] = total_paginas
+    if st.session_state["pagina_leads"] < 1:
+        st.session_state["pagina_leads"] = 1
+
+    pagina_atual = st.session_state["pagina_leads"]
+    offset_atual = (pagina_atual - 1) * ITENS_POR_PAGINA
 
     df_previa = query_df(f"""
         SELECT
@@ -1385,7 +1400,7 @@ with aba_operacao:
         FROM '{ARQUIVO_PARQUET}'
         WHERE {clausula_tabela}
         ORDER BY {clausula_order}
-        LIMIT 200
+        LIMIT {ITENS_POR_PAGINA} OFFSET {offset_atual}
     """, params)
 
     if not df_previa.empty:
@@ -1427,7 +1442,12 @@ with aba_operacao:
 
     with col_tabela:
         st.subheader(f"Leads ({total_tabela:,})".replace(",", "."))
-        st.caption("Selecione a caixa à esquerda de uma linha para abrir o atendimento ao lado.")
+        inicio_item = offset_atual + 1 if total_tabela > 0 else 0
+        fim_item = min(offset_atual + len(df_previa), int(total_tabela))
+        st.caption(
+            f"Exibindo **{inicio_item}–{fim_item}** de **{total_tabela:,}** leads "
+            f"(Página **{pagina_atual:,}** de **{total_paginas:,}**). Selecione uma linha para atender.".replace(",", ".")
+        )
 
         evento_tabela = st.dataframe(
             df_previa,
@@ -1436,7 +1456,7 @@ with aba_operacao:
             hide_index=True,
             on_select="rerun",
             selection_mode="single-row",
-            key="tabela_leads",
+            key=f"tabela_leads_p{pagina_atual}",
             column_config={
                 "Empresa": st.column_config.TextColumn("Empresa", width="medium"),
                 "Score": st.column_config.TextColumn("Score", width="small"),
@@ -1451,6 +1471,28 @@ with aba_operacao:
                 "Abertura": st.column_config.TextColumn("Abertura", width="small"),
             }
         )
+
+        c_pag1, c_pag2, c_pag3, c_pag4 = st.columns([1, 1.3, 1.3, 1])
+        with c_pag1:
+            if st.button("⏮️ 1ª", key="btn_pag_primeira", disabled=(pagina_atual <= 1), use_container_width=True):
+                st.session_state["pagina_leads"] = 1
+                st.session_state["cnpj_selecionado_tabela"] = None
+                st.rerun()
+        with c_pag2:
+            if st.button("◀️ Anterior", key="btn_pag_anterior", disabled=(pagina_atual <= 1), use_container_width=True):
+                st.session_state["pagina_leads"] = pagina_atual - 1
+                st.session_state["cnpj_selecionado_tabela"] = None
+                st.rerun()
+        with c_pag3:
+            if st.button("Próxima ▶️", key="btn_pag_proxima", disabled=(pagina_atual >= total_paginas), use_container_width=True):
+                st.session_state["pagina_leads"] = pagina_atual + 1
+                st.session_state["cnpj_selecionado_tabela"] = None
+                st.rerun()
+        with c_pag4:
+            if st.button("Última ⏭️", key="btn_pag_ultima", disabled=(pagina_atual >= total_paginas), use_container_width=True):
+                st.session_state["pagina_leads"] = total_paginas
+                st.session_state["cnpj_selecionado_tabela"] = None
+                st.rerun()
 
         linhas_selecionadas = evento_tabela.selection.rows if evento_tabela and hasattr(evento_tabela, "selection") else []
         if linhas_selecionadas and not df_previa.empty:
@@ -1479,14 +1521,15 @@ with aba_operacao:
                 st.session_state["ultimo_cnpj_sincronizado"] = cnpj_alvo
 
             lead_escolhido = st.selectbox(
-                "Lead ativo:",
+                "Lead ativo (página atual):",
                 options=opcoes_leads,
                 index=indice_padrao,
                 key="select_lead_form"
             )
 
             cnpj_atual_form = lead_escolhido.split(" | ", 1)[0].strip()
-            linha_cliente = df_previa[df_previa["CNPJ"] == cnpj_atual_form].iloc[0]
+            matches_cli = df_previa[df_previa["CNPJ"] == cnpj_atual_form]
+            linha_cliente = matches_cli.iloc[0] if not matches_cli.empty else df_previa.iloc[0]
 
             status_opcoes = [
                 "Contatado - Em Negociação",
