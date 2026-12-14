@@ -55,6 +55,23 @@ SVG_PIN = """<svg class="lead-info-icon" width="16" height="16" viewBox="0 0 24 
 
 st.markdown("""
 <style>
+    /* Estabiliza o viewport no mobile para evitar tremor no canvas do st.dataframe ao tocar fora */
+    html, body, .stApp {
+        overscroll-behavior: none !important;
+        overflow-x: clip !important;
+    }
+
+    div[data-testid="stDataFrame"] {
+        contain: layout style !important;
+        transform: translateZ(0) !important;
+        will-change: transform !important;
+        overscroll-behavior: contain !important;
+        touch-action: pan-y !important;
+    }
+
+    div[data-testid="stDataFrame"] canvas {
+        touch-action: pan-x pan-y !important;
+    }
     /* 1. Fundo cinza-azulado com trilha de pegadas vindo do canto inferior direito até a borda do quadro */
     .stApp {
         background-color: #E2E8F0;
@@ -1478,19 +1495,25 @@ with aba_operacao:
             selection_mode="single-row",
             key=f"tabela_leads_p{pagina_atual}",
             column_config={
-                "Empresa": st.column_config.TextColumn("Empresa", width="medium"),
-                "Score": st.column_config.TextColumn("Score", width="small"),
-                "Status": st.column_config.TextColumn("Status", width="small"),
-                "Contato": st.column_config.TextColumn("Contato", width="small"),
-                "Retorno": st.column_config.TextColumn("Retorno", width="small"),
-                "Obs.": st.column_config.TextColumn("Obs.", width="small"),
-                "Dist.": st.column_config.TextColumn("Dist.", width="small"),
-                "Sócio-Administrador": st.column_config.TextColumn("Sócio", width="medium"),
-                "Telefone": st.column_config.TextColumn("Telefone", width="small"),
-                "Endereço Completo": st.column_config.TextColumn("Endereço", width="large"),
-                "Abertura": st.column_config.TextColumn("Abertura", width="small"),
+                "Empresa": st.column_config.TextColumn("Empresa", width=190),
+                "Score": st.column_config.TextColumn("Score", width=70),
+                "Status": st.column_config.TextColumn("Status", width=95),
+                "Contato": st.column_config.TextColumn("Contato", width=80),
+                "Retorno": st.column_config.TextColumn("Retorno", width=80),
+                "Obs.": st.column_config.TextColumn("Obs.", width=110),
+                "Dist.": st.column_config.TextColumn("Dist.", width=75),
+                "Sócio-Administrador": st.column_config.TextColumn("Sócio", width=160),
+                "Telefone": st.column_config.TextColumn("Telefone", width=115),
+                "Endereço Completo": st.column_config.TextColumn("Endereço", width=230),
+                "Abertura": st.column_config.TextColumn("Abertura", width=90),
+                "Atividade Principal": st.column_config.TextColumn("Atividade", width=200),
+                "Porte / Regime": st.column_config.TextColumn("Porte", width=110),
+                "Natureza Jurídica": st.column_config.TextColumn("Natureza", width=160),
+                "Capital Social": st.column_config.TextColumn("Capital", width=100),
+                "CNPJ": st.column_config.TextColumn("CNPJ", width=135),
+                "Bairro": st.column_config.TextColumn("Bairro", width=120),
+                "Município": st.column_config.TextColumn("Município", width=120),
             }
-        )
 
         c_pag1, c_pag2, c_pag3, c_pag4 = st.columns([1, 1.3, 1.3, 1])
         with c_pag1:
