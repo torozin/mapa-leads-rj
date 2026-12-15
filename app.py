@@ -622,7 +622,7 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
 # ==============================================================================
 if st.session_state["usuario"] is None:
     if "modo_auth" not in st.session_state:
-        st.session_state["modo_auth"] = "entrar"
+        st.session_state["modo_auth"] = "cadastrar" if st.query_params.get("modo") == "cadastrar" else "entrar"
 
     code_url = st.query_params.get("code", "")
     token_recuperacao = st.query_params.get("token_hash", "")
