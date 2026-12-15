@@ -156,7 +156,12 @@ def autenticar_usuario(email: str, senha: str) -> tuple[bool, dict | str]:
             return False, "Perfil de usuário não encontrado. Entre em contato com o suporte."
 
         perfil = perfil_res.data[0]
-        return True, verificar_status_acesso(perfil)
+        resultado = verificar_status_acesso(perfil)
+        try:
+            resultado["_refresh_token"] = res_auth.session.refresh_token
+        except Exception:
+            pass
+        return True, resultado
     except Exception as e:
         msg_erro = str(e).lower()
         if "email not confirmed" in msg_erro:
@@ -440,3 +445,25 @@ def salvar_cnpjs_excluidos(user_id: str, cnpjs: list[str]) -> bool:
 def limpar_cnpjs_excluidos(user_id: str) -> bool:
     """Apaga todos os CNPJs excluidos do usuario."""
     return salvar_cnpjs_excluidos(user_id, [])
+
+
+def restaurar_sessao(refresh_token: str):
+    """Renova a sessao pelo refresh token do cookie (7 dias)."""
+    if not refresh_token:
+        return False, "sem token"
+    try:
+        supabase = get_supabase()
+        res = supabase.auth.refresh_session(refresh_token)
+        if not res.user:
+            return False, "sessao invalida"
+        perfil_res = get_supabase().table("perfis_usuarios").select("*").eq("id", res.user.id).execute()
+        if not perfil_res.data:
+            return False, "perfil nao encontrado"
+        resultado = verificar_status_acesso(perfil_res.data[0])
+        try:
+            resultado["_refresh_token"] = res.session.refresh_token
+        except Exception:
+            pass
+        return True, resultado
+    except Exception as e:
+        return False, str(e)

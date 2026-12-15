@@ -18,6 +18,7 @@ from auth_db import (
     get_supabase,
     cadastrar_usuario,
     autenticar_usuario,
+    restaurar_sessao,
     reenviar_email_confirmacao,
     solicitar_recuperacao_senha,
     concluir_redefinicao_senha,
@@ -448,6 +449,18 @@ st.markdown("""
 # --- INICIALIZAÇÃO DE ESTADOS DA SESSÃO ---
 if "usuario" not in st.session_state:
     st.session_state["usuario"] = None
+
+# Login persistente (cookie de 7 dias): restaura a sessao ao reabrir.
+if st.session_state.get("usuario") is None and not st.session_state.get("_cookie_tentado"):
+    st.session_state["_cookie_tentado"] = True
+    try:
+        _tok = st.context.cookies.get("torozin_sessao")
+    except Exception:
+        _tok = None
+    if _tok:
+        _ok, _res = restaurar_sessao(_tok)
+        if _ok:
+            st.session_state["usuario"] = _res
 if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 if "cnpj_selecionado_tabela" not in st.session_state:
@@ -832,6 +845,15 @@ if st.session_state["usuario"] is None:
 usuario = verificar_status_acesso(st.session_state["usuario"])
 st.session_state["usuario"] = usuario
 
+# Grava/atualiza o cookie de sessao (7 dias) quando ha token novo.
+_tok_atual = (st.session_state.get("usuario") or {}).get("_refresh_token")
+if _tok_atual and st.session_state.get("_cookie_gravado") != _tok_atual:
+    st.session_state["_cookie_gravado"] = _tok_atual
+    components.html(
+        "<script>document.cookie='torozin_sessao=" + _tok_atual + "; max-age=604800; path=/; SameSite=Lax; Secure';</script>",
+        height=0,
+    )
+
 # Mantem a sessao viva: ping leve a cada 30s evita queda por inatividade
 # do websocket (celular bloqueado, troca de app, rede instavel).
 components.html(
@@ -875,7 +897,9 @@ with col_plano:
         st.error(f"🔒 **{usuario['nome']}** | Acesso Expirado")
 with col_sair:
     if st.button("Sair", icon=":material/logout:", use_container_width=True):
+        components.html("<script>document.cookie='torozin_sessao=; max-age=0; path=/; SameSite=Lax; Secure';</script>", height=0)
         st.session_state["usuario"] = None
+        st.session_state["_cookie_tentado"] = True
         if "df_tarefas_cache" in st.session_state:
             del st.session_state["df_tarefas_cache"]
         for _chave_sessao in ("alertas_busca", "cnpjs_excluidos", "persistencia_user_id"):
