@@ -656,7 +656,7 @@ if st.session_state["usuario"] is None:
               </div>
               <ol class="tz-steps">
                 <li><span class="tz-num">1</span><span><b>Escolha o território.</b> Bairro, rua, segmento e empresas recém-abertas.</span></li>
-                <li><span class="tz-num">2</span><span><b>Abra o lead certo.</b> Sócio, telefone, atividade, endereço e score explicável.</span></li>
+                <li><span class="tz-num">2</span><span><b>Abra o lead certo.</b> Sócio, telefone, atividade, endereço e prioridade explicável.</span></li>
                 <li><span class="tz-num">3</span><span><b>Converse e acompanhe.</b> WhatsApp com mensagem pronta, status e agenda de retornos.</span></li>
               </ol>
               <div class="tz-example"><small>Exemplo de busca</small><p>Restaurantes em Botafogo, somente com celular, abertos nos últimos 90 dias — direto para a lista de abordagem.</p></div>
@@ -967,6 +967,38 @@ def formatar_mensagem_whatsapp(template: str, empresa: str, socio: str, bairro: 
     return texto
 
 
+def faixa_prioridade(pontos) -> str:
+    try:
+        v = int(pontos)
+    except Exception:
+        return "C"
+    return "A" if v >= 75 else ("B" if v >= 50 else "C")
+
+
+def motivos_prioridade(row) -> list:
+    motivos = []
+    tel = re.sub(r"\D", "", str(row.get("Telefone", "")))
+    if len(tel) == 11 and tel[2] == "9" and len(set(tel[-8:])) > 1:
+        motivos.append("Celular válido")
+    socio = str(row.get("Sócio-Administrador", "")).strip()
+    if socio and "não" not in socio.lower() and socio.lower() != "nan":
+        motivos.append("Sócio identificado")
+    try:
+        abertura = pd.to_datetime(str(row.get("Abertura", "")), format="%d/%m/%Y", errors="coerce")
+        if pd.notna(abertura):
+            dias = (pd.Timestamp.today().normalize() - abertura).days
+            if dias <= 90:
+                motivos.append(f"Aberta há {max(dias, 0)} dias")
+            elif dias <= 365:
+                motivos.append("Aberta no último ano")
+    except Exception:
+        pass
+    endereco = str(row.get("Endereço Completo", "")).strip()
+    if len(endereco) > 12 and endereco.lower() != "nan":
+        motivos.append("Endereço completo")
+    return motivos
+
+
 def montar_link_whatsapp(telefone_str: str, empresa: str, socio: str, bairro: str, cidade: str) -> str:
     digitos = re.sub(r"\D", "", str(telefone_str))
     if len(digitos) in (10, 11):
@@ -1078,14 +1110,45 @@ def listar_opcoes_distintas(coluna, cidade, bairro):
 def limpar_filtros():
     for chave in [
         "f_municipio", "f_bairro", "f_status", "f_abertura", "f_rua", "f_busca",
-        "f_celular", "f_socio", "f_raio", "f_ordem", "f_grupo", "f_porte",
+        "f_celular", "f_socio", "f_prioridade_a", "f_raio", "f_ordem", "f_grupo", "f_porte",
         "f_natureza", "f_idade", "f_capital", "f_atividade",
     ]:
         st.session_state.pop(chave, None)
+    st.session_state.pop("termo_segmento", None)
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
     st.session_state["cnpj_selecionado_tabela"] = None
 
+
+# --- MODELOS RAPIDOS DE BUSCA (ativacao) ---
+MODELOS_BUSCA = {
+    "Restaurantes e bares": "restaurante",
+    "Clínicas e saúde": "clínic",
+    "Beleza e estética": "cabeleireiro",
+    "Material de construção": "material de construção",
+    "Oficinas e autopeças": "oficina",
+    "Pet shops e veterinárias": "veterinár",
+}
+st.caption("Comece por um modelo rápido (depois ajuste bairro e filtros):")
+_cols_modelos = st.columns(len(MODELOS_BUSCA) + 1)
+for _i, (_nome_modelo, _termo_modelo) in enumerate(MODELOS_BUSCA.items()):
+    if _cols_modelos[_i].button(_nome_modelo, key=f"modelo_{_i}", use_container_width=True):
+        st.session_state["termo_segmento"] = _termo_modelo
+        st.session_state["f_celular"] = True
+        st.session_state["pagina_leads"] = 1
+        st.rerun()
+if _cols_modelos[-1].button("Recém-abertas (90 dias)", key="modelo_recentes", use_container_width=True):
+    st.session_state.pop("termo_segmento", None)
+    st.session_state["f_abertura"] = "Últimos 90 dias"
+    st.session_state["f_celular"] = True
+    st.session_state["pagina_leads"] = 1
+    st.rerun()
+if st.session_state.get("termo_segmento"):
+    _c_termo, _c_limpar_termo = st.columns([4, 1])
+    _c_termo.info(f"Modelo rápido ativo: segmento contendo “{st.session_state['termo_segmento']}”.")
+    if _c_limpar_termo.button("Remover modelo", key="remover_modelo"):
+        st.session_state.pop("termo_segmento", None)
+        st.rerun()
 
 # --- BARRA DE FILTROS COMPACTA (PC E CELULAR) ---
 with st.container(border=True):
@@ -1138,6 +1201,7 @@ with st.container(border=True):
         somente_celular = st.checkbox("Somente Celular / WhatsApp", value=False, key="f_celular")
     with col_chk2:
         somente_com_socio = st.checkbox("Somente com Sócio Identificado", value=False, key="f_socio")
+        somente_prioridade_a = st.checkbox("Somente Prioridade A", value=False, key="f_prioridade_a")
     with col_raio:
         raio_km_label = st.selectbox(
             "Perto de Mim (Raio)", options=["Desativado", "0.5 km (500m)", "1 km", "2 km", "5 km", "10 km"], key="f_raio"
@@ -1145,7 +1209,7 @@ with st.container(border=True):
     with col_ord:
         ordenacao_escolhida = st.selectbox(
             "Ordenar lista por",
-            options=["Maior Score (Potencial)", "Endereço / Rua (A-Z)", "Mais Recentes Primeiro", "Mais Próximos (GPS)"],
+            options=["Maior Prioridade Torozin", "Endereço / Rua (A-Z)", "Mais Recentes Primeiro", "Mais Próximos (GPS)"],
             key="f_ordem",
         )
 
@@ -1155,6 +1219,48 @@ with st.container(border=True):
         key="f_atividade",
     )
     st.button("Limpar filtros", on_click=limpar_filtros)
+    with st.expander("Minha carteira e alertas", expanded=False):
+        st.write("**Excluir quem já é cliente:** envie um CSV/TXT com os CNPJs da sua carteira e eles somem das buscas nesta sessão.")
+        _arquivo_carteira = st.file_uploader("Arquivo com CNPJs (um por linha ou coluna CNPJ)", type=["csv", "txt"], key="upload_carteira")
+        if _arquivo_carteira is not None:
+            try:
+                _texto_carteira = _arquivo_carteira.read().decode("utf-8", errors="ignore")
+                _cnpjs = sorted(set(re.findall(r"\d{14}", re.sub(r"[^0-9\n]", "", _texto_carteira.replace(".", "").replace("/", "").replace("-", "")))))[:5000]
+                if _cnpjs:
+                    st.session_state["cnpjs_excluidos"] = _cnpjs
+                    st.success(f"{len(_cnpjs)} CNPJ(s) da sua carteira serão excluídos das buscas.")
+                else:
+                    st.warning("Não encontrei CNPJs válidos (14 dígitos) no arquivo.")
+            except Exception:
+                st.warning("Não consegui ler o arquivo. Envie CSV/TXT simples com os CNPJs.")
+        if st.session_state.get("cnpjs_excluidos"):
+            st.caption(f"Excluindo {len(st.session_state['cnpjs_excluidos'])} CNPJ(s) da carteira.")
+            if st.button("Remover exclusões da carteira", key="remover_exclusoes"):
+                st.session_state.pop("cnpjs_excluidos", None)
+                st.rerun()
+        st.divider()
+        st.write("**Alerta de empresas novas:** salve a busca atual e veja quantas empresas abriram nos últimos 7 dias neste território/segmento.")
+        if st.button("Salvar alerta desta busca", key="salvar_alerta"):
+            _alertas = st.session_state.setdefault("alertas_busca", [])
+            _novo = {"cidade": cidade_selecionada, "bairro": bairro_selecionado,
+                     "termo": st.session_state.get("termo_segmento", ""), "atividade": atividade_selecionada}
+            if _novo not in _alertas:
+                _alertas.append(_novo)
+            st.success("Alerta salvo. As novidades aparecem aqui e na sua fila ao entrar.")
+        for _alerta in st.session_state.get("alertas_busca", []):
+            _cond_alerta = ["cidade = ?", "TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 7 DAY"]
+            _params_alerta = [_alerta["cidade"]]
+            if _alerta["bairro"] != "Todos":
+                _cond_alerta.append("bairro = ?"); _params_alerta.append(_alerta["bairro"])
+            if _alerta.get("termo"):
+                _cond_alerta.append("atividade_principal ILIKE ?"); _params_alerta.append(f"%{_alerta['termo']}%")
+            elif _alerta.get("atividade") not in (None, "Todas"):
+                _cond_alerta.append("atividade_principal = ?"); _params_alerta.append(_alerta["atividade"])
+            try:
+                _qtd_novas = query_scalar(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {' AND '.join(_cond_alerta)}", _params_alerta)
+            except Exception:
+                _qtd_novas = 0
+            st.write(f"🔔 **{_alerta['cidade']} / {_alerta['bairro']}** {_alerta.get('termo') or _alerta.get('atividade') or ''}: **{int(_qtd_novas)}** empresa(s) nova(s) nos últimos 7 dias.")
 
     raio_km_valor = None
     if raio_km_label != "Desativado":
@@ -1258,6 +1364,9 @@ if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
 
 condicoes = ["cidade = ?"]
 params = [cidade_selecionada]
+if st.session_state.get("termo_segmento"):
+    condicoes.append("atividade_principal ILIKE ?")
+    params.append(f"%{st.session_state['termo_segmento']}%")
 
 if bairro_selecionado != "Todos" and raio_km_valor is None:
     condicoes.append("bairro = ?")
@@ -1390,21 +1499,42 @@ else:
 
 expr_score_sql = """
     (
-        CASE WHEN REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%99999-9999%' AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%999999999%' THEN 35 ELSE 0 END +
+        -- Contato (40): celular valido + socio identificado
+        CASE WHEN REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%99999-9999%' AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%999999999%' THEN 25 ELSE 0 END +
+        CASE WHEN socio_administrador IS NOT NULL AND TRIM(socio_administrador) != '' AND LOWER(socio_administrador) NOT LIKE '%não%' THEN 15 ELSE 0 END +
+        -- Momento (25): recem-aberta pontua mais
         CASE
             WHEN TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 90 DAY THEN 25
-            WHEN TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 365 DAY THEN 15
-            ELSE 5
+            WHEN TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 365 DAY THEN 18
+            WHEN TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 1095 DAY THEN 10
+            ELSE 4
+        END +
+        -- Perfil (20): porte + capital social
+        CASE
+            WHEN classificacao ILIKE '%EPP%' OR classificacao ILIKE '%Pequeno Porte%' THEN 12
+            WHEN classificacao ILIKE '%ME%' OR classificacao ILIKE '%Microempresa%' THEN 10
+            WHEN classificacao ILIKE '%MEI%' THEN 5
+            ELSE 8
         END +
         CASE
-            WHEN classificacao ILIKE '%EPP%' OR classificacao ILIKE '%Pequeno Porte%' THEN 25
-            WHEN classificacao ILIKE '%ME%' OR classificacao ILIKE '%Microempresa%' THEN 20
-            WHEN classificacao ILIKE '%MEI%' THEN 10
-            ELSE 15
+            WHEN TRY_CAST(REPLACE(REPLACE(CAST(capital_social AS VARCHAR), '.', ''), ',', '.') AS DOUBLE) >= 100000 THEN 8
+            WHEN TRY_CAST(REPLACE(REPLACE(CAST(capital_social AS VARCHAR), '.', ''), ',', '.') AS DOUBLE) >= 10000 THEN 5
+            WHEN TRY_CAST(REPLACE(REPLACE(CAST(capital_social AS VARCHAR), '.', ''), ',', '.') AS DOUBLE) > 0 THEN 2
+            ELSE 0
         END +
-        CASE WHEN socio_administrador IS NOT NULL AND TRIM(socio_administrador) != '' AND LOWER(socio_administrador) NOT LIKE '%não%' THEN 15 ELSE 0 END
+        -- Confianca dos dados (15): endereco completo + georreferenciado
+        CASE WHEN endereco IS NOT NULL AND LENGTH(TRIM(endereco)) > 12 THEN 8 ELSE 0 END +
+        CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN 7 ELSE 0 END
     )
 """
+
+if somente_prioridade_a:
+    condicoes.append(f"({expr_score_sql}) >= 75")
+_exclusoes = st.session_state.get("cnpjs_excluidos", [])
+if _exclusoes:
+    _placeholders = ", ".join(["?"] * len(_exclusoes))
+    condicoes.append(f"REGEXP_REPLACE(CAST(cnpj AS VARCHAR), '[^0-9]', '', 'g') NOT IN ({_placeholders})")
+    params.extend(_exclusoes)
 
 if ordenacao_escolhida == "Mais Recentes Primeiro":
     clausula_order = "TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') DESC NULLS LAST, nome_exibicao"
@@ -1429,13 +1559,18 @@ m3.metric("Meus Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".rep
 m4.metric("Meus Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()) if not df_contatos.empty else 0:,}".replace(",", "."))
 
 with st.expander("Como começar em 60 segundos", expanded=False):
+    _fez_busca = bool(st.session_state.get("termo_segmento")) or atividade_selecionada != "Todas" or bairro_selecionado != "Todos"
+    _fez_contato = not df_contatos.empty
+    _fez_retorno = bool(len(cnpjs_retorno_pendente)) or (not df_contatos.empty and df_contatos["data_retorno"].astype(str).str.strip().replace({"": None, "None": None, "nan": None}).notna().any())
     st.write(
-        "**1.** Escolha município, bairro e segmento (CNAE).  "
-        "**2.** Selecione um lead na lista.  "
-        "**3.** Chame no WhatsApp pelo painel de atendimento.  "
-        "**4.** Registre o resultado e agende o retorno.\n\n"
-        "**Score (0–100):** celular/WhatsApp válido (35) + empresa recente (até 25) + porte (até 25) + sócio identificado (15). "
-        "Ele prioriza a abordagem, mas confira telefone e atividade antes de contatar."
+        f"{'✅' if _fez_busca else '⬜'} **1.** Faça sua primeira busca (use um modelo rápido acima ou escolha bairro e segmento).  \n"
+        f"{'✅' if _fez_contato else '⬜'} **2.** Abra um lead de **Prioridade A** e chame no WhatsApp.  \n"
+        f"{'⬜' if not _fez_contato else '✅'} **3.** Registre o resultado do atendimento.  \n"
+        f"{'✅' if _fez_retorno else '⬜'} **4.** Agende um retorno para não perder a conversa.\n\n"
+        "**Prioridade Torozin:** **A — abordar hoje** (75–100), **B — boa oportunidade** (50–74), "
+        "**C — completar carteira** (abaixo de 50). Ela combina contato (celular e sócio), momento "
+        "(empresa recém-aberta), perfil (porte e capital) e confiança dos dados (endereço e localização). "
+        "Ao abrir um lead você vê os motivos da classificação."
     )
 
 # --- NAVEGAÇÃO EM ABAS ---
@@ -1614,7 +1749,7 @@ with aba_operacao:
                 mapa_retorno[c_row["cnpj"]] = ret_bruta[:6] + ret_bruta[8:10] if len(ret_bruta) == 10 else "-"
                 mapa_obs[c_row["cnpj"]] = c_row["observacao"]
 
-        df_previa.insert(2, "Score", df_previa["score_pts"].apply(lambda x: f"{int(x)} pts"))
+        df_previa.insert(2, "Prioridade", df_previa["score_pts"].apply(lambda x: f"{faixa_prioridade(x)} · {int(x)}"))
         df_previa.insert(3, "Status", df_previa["CNPJ"].map(mapa_status).fillna("Pendente"))
         df_previa.insert(4, "Contato", df_previa["CNPJ"].map(mapa_data).fillna("-"))
         df_previa.insert(5, "Retorno", df_previa["CNPJ"].map(mapa_retorno).fillna("-"))
@@ -1642,7 +1777,7 @@ with aba_operacao:
             st.warning("Nenhum lead encontrado com os filtros atuais. Amplie o bairro/segmento ou limpe os filtros.")
         else:
             ordem_colunas = [
-                "Empresa", "Score", "Status", "Telefone", "Bairro", "Município",
+                "Empresa", "Prioridade", "Status", "Telefone", "Bairro", "Município",
                 "Atividade Principal", "Sócio-Administrador", "Contato", "Retorno",
                 "Obs.", "Dist.", "Endereço Completo", "Abertura", "Porte / Regime",
                 "Natureza Jurídica", "Capital Social", "CNPJ",
@@ -1661,7 +1796,7 @@ with aba_operacao:
             key=f"tabela_leads_p{pagina_atual}",
             column_config={
                 "Empresa": st.column_config.TextColumn("Empresa", width=190),
-                "Score": st.column_config.TextColumn("Score", width=62),
+                "Prioridade": st.column_config.TextColumn("Prioridade", width=86),
                 "Status": st.column_config.TextColumn("Status", width=82),
                 "Contato": st.column_config.TextColumn("Contato", width=80),
                 "Retorno": st.column_config.TextColumn("Retorno", width=80),
@@ -1800,7 +1935,7 @@ with aba_operacao:
                         <span>{linha_cliente['Empresa']}</span>
                     </div>
                     <div style="font-size: 12px; color: #64748B; margin-bottom: 10px; padding-left: 24px;">
-                        CNPJ: <b>{linha_cliente['CNPJ']}</b> &nbsp;|&nbsp; Abertura: <b>{linha_cliente['Abertura']}</b> &nbsp;|&nbsp; Score: <b>{linha_cliente['Score']}</b><br>
+                        CNPJ: <b>{linha_cliente['CNPJ']}</b> &nbsp;|&nbsp; Abertura: <b>{linha_cliente['Abertura']}</b> &nbsp;|&nbsp; Prioridade Torozin: <b>{linha_cliente['Prioridade']}</b><br>
                         {info_ultimo_contato}
                     </div>
                     <div class="lead-info-row">
@@ -1826,6 +1961,9 @@ with aba_operacao:
                 </div>
                 """
                 st.markdown(cartao_html, unsafe_allow_html=True)
+                _motivos = motivos_prioridade(linha_cliente)
+                if _motivos:
+                    st.caption("Por que esta prioridade: " + " · ".join(_motivos))
                 if link_wpp and config_wpp.get("habilitado", True) and config_wpp.get("template", "").strip():
                     st.caption(
                         "Mensagem que será preenchida no WhatsApp: "
@@ -1980,7 +2118,7 @@ with aba_whatsapp:
 # ==============================================================================
 with aba_relatorios:
     st.subheader("Exportação da Base Filtrada (Lotes de até 50 Leads)")
-    st.caption("Arquivos CSV (separador ;) ou Excel com CNPJ, empresa, score, sócio, telefone, atividade, porte, abertura, capital, bairro, município e endereço, além do seu status/observação quando houver.")
+    st.caption("Arquivos CSV (separador ;) ou Excel com CNPJ, empresa, prioridade, sócio, telefone, atividade, porte, abertura, capital, bairro, município e endereço, além do seu status/observação quando houver.")
 
     if not usuario["pode_exportar"]:
         with st.container(border=True):
@@ -1998,7 +2136,7 @@ with aba_relatorios:
             st.info(
                 f"O filtro atual possui **{total_tabela:,}** empresas. Para manter a agilidade operacional, "
                 f"cada exportação gera os **{LIMITE_EXPORTACAO} leads mais bem ranqueados** do filtro atual "
-                f"(use os filtros de Rua, Bairro ou Score para segmentar lotes específicos).".replace(",", ".")
+                f"(use os filtros de Rua, Bairro ou Prioridade para segmentar lotes específicos).".replace(",", ".")
             )
 
         if qtd_exportar == 0:
@@ -2009,7 +2147,7 @@ with aba_relatorios:
                 if st.button(f"Preparar CSV ({qtd_exportar} leads)", icon=":material/table_view:", use_container_width=True):
                     df_exp = query_df(f"""
                         SELECT
-                            cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
+                            cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Prioridade (0-100)",
                             socio_administrador AS "Sócio-Administrador",
                             telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
                             classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
@@ -2040,7 +2178,7 @@ with aba_relatorios:
                 if st.button(f"Preparar Excel ({qtd_exportar} leads)", icon=":material/description:", use_container_width=True):
                     df_exp = query_df(f"""
                         SELECT
-                            cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Score",
+                            cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Prioridade (0-100)",
                             socio_administrador AS "Sócio-Administrador",
                             telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
                             classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
