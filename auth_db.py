@@ -314,3 +314,104 @@ def remover_tarefa_usuario(user_id: str, cnpj: str):
         .eq("cnpj", str(cnpj).strip())
         .execute()
     )
+
+
+# ==============================================================================
+# PERSISTENCIA POR USUARIO: ALERTAS DE BUSCA E CNPJS EXCLUIDOS
+# Tabelas criadas pelo SQL em supabase_tabelas.sql. Todas as funcoes tem
+# fallback gracioso: se a tabela ainda nao existir (ou qualquer erro de
+# rede/permissao), retornam None/False e o app segue usando a sessao.
+# ==============================================================================
+
+def listar_alertas_busca(user_id: str) -> list[dict] | None:
+    """Retorna os alertas salvos do usuario, ou None se indisponivel."""
+    try:
+        supabase = get_supabase()
+        res = (
+            supabase.table("alertas_busca")
+            .select("dados")
+            .eq("user_id", user_id)
+            .order("criado_em", desc=False)
+            .execute()
+        )
+        alertas = []
+        for linha in res.data or []:
+            dados = linha.get("dados")
+            if isinstance(dados, dict) and dados.get("cidade"):
+                alertas.append(dados)
+        return alertas
+    except Exception:
+        return None
+
+
+def salvar_alerta_busca(user_id: str, alerta: dict) -> bool:
+    """Grava um alerta. Retorna False se a persistencia estiver indisponivel."""
+    try:
+        supabase = get_supabase()
+        supabase.table("alertas_busca").insert(
+            {"user_id": user_id, "dados": dict(alerta)}
+        ).execute()
+        return True
+    except Exception:
+        return False
+
+
+def remover_alerta_busca(user_id: str, alerta: dict) -> bool:
+    """Remove o alerta identico ao informado. False se indisponivel."""
+    try:
+        supabase = get_supabase()
+        (
+            supabase.table("alertas_busca")
+            .delete()
+            .eq("user_id", user_id)
+            .eq("dados", dict(alerta))
+            .execute()
+        )
+        return True
+    except Exception:
+        return False
+
+
+def listar_cnpjs_excluidos(user_id: str) -> list[str] | None:
+    """Retorna os CNPJs excluidos do usuario, ou None se indisponivel."""
+    try:
+        supabase = get_supabase()
+        res = (
+            supabase.table("cnpjs_excluidos")
+            .select("dados")
+            .eq("user_id", user_id)
+            .order("criado_em", desc=False)
+            .execute()
+        )
+        cnpjs = []
+        for linha in res.data or []:
+            dados = linha.get("dados") or {}
+            cnpj = limpar_numeros(dados.get("cnpj", "")) if isinstance(dados, dict) else ""
+            if len(cnpj) == 14:
+                cnpjs.append(cnpj)
+        return sorted(set(cnpjs))
+    except Exception:
+        return None
+
+
+def salvar_cnpjs_excluidos(user_id: str, cnpjs: list[str]) -> bool:
+    """Substitui o conjunto de CNPJs excluidos do usuario pelo informado."""
+    try:
+        supabase = get_supabase()
+        supabase.table("cnpjs_excluidos").delete().eq("user_id", user_id).execute()
+        unicos = sorted({limpar_numeros(c) for c in cnpjs if len(limpar_numeros(c)) == 14})
+        for inicio in range(0, len(unicos), 500):
+            lote = [
+                {"user_id": user_id, "dados": {"cnpj": cnpj}}
+                for cnpj in unicos[inicio:inicio + 500]
+            ]
+            if lote:
+                supabase.table("cnpjs_excluidos").insert(lote).execute()
+        return True
+    except Exception:
+        return False
+
+
+def limpar_cnpjs_excluidos(user_id: str) -> bool:
+    """Apaga todos os CNPJs excluidos do usuario."""
+    return salvar_cnpjs_excluidos(user_id, [])

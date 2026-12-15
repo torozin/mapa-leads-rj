@@ -25,6 +25,12 @@ from auth_db import (
     listar_tarefas_usuario,
     salvar_tarefa_usuario,
     remover_tarefa_usuario,
+    listar_alertas_busca,
+    salvar_alerta_busca,
+    remover_alerta_busca,
+    listar_cnpjs_excluidos,
+    salvar_cnpjs_excluidos,
+    limpar_cnpjs_excluidos,
 )
 from pagamentos_gateway import (
     VALOR_CHEIO_PRO,
@@ -821,6 +827,17 @@ usuario = verificar_status_acesso(st.session_state["usuario"])
 st.session_state["usuario"] = usuario
 user_id_atual = usuario["id"]
 
+# Persistencia por usuario: alertas e exclusoes salvos na conta.
+# Se as tabelas ainda nao existirem no Supabase, segue apenas na sessao.
+if st.session_state.get("persistencia_user_id") != user_id_atual:
+    _alertas_salvos = listar_alertas_busca(user_id_atual)
+    if _alertas_salvos is not None:
+        st.session_state["alertas_busca"] = _alertas_salvos
+    _excluidos_salvos = listar_cnpjs_excluidos(user_id_atual)
+    if _excluidos_salvos is not None:
+        st.session_state["cnpjs_excluidos"] = _excluidos_salvos
+    st.session_state["persistencia_user_id"] = user_id_atual
+
 col_titulo, col_plano, col_sair = st.columns([4.2, 2.3, 1])
 with col_titulo:
     st.title("Torozin — Leads do RJ")
@@ -839,6 +856,8 @@ with col_sair:
         st.session_state["usuario"] = None
         if "df_tarefas_cache" in st.session_state:
             del st.session_state["df_tarefas_cache"]
+        for _chave_sessao in ("alertas_busca", "cnpjs_excluidos", "persistencia_user_id"):
+            st.session_state.pop(_chave_sessao, None)
         st.rerun()
 
 # Tela de bloqueio caso os 7 dias gratuitos (ou a vigência paga) tenham expirado -> exibe checkout direto
@@ -1220,23 +1239,31 @@ with st.container(border=True):
     )
     st.button("Limpar filtros", on_click=limpar_filtros)
     with st.expander("Minha carteira e alertas", expanded=False):
-        st.write("**Excluir quem já é cliente:** envie um CSV/TXT com os CNPJs da sua carteira e eles somem das buscas nesta sessão.")
+        st.write("**Excluir quem já é cliente:** envie um CSV/TXT com os CNPJs da sua carteira e eles somem das suas buscas. A lista fica salva na sua conta.")
         _arquivo_carteira = st.file_uploader("Arquivo com CNPJs (um por linha ou coluna CNPJ)", type=["csv", "txt"], key="upload_carteira")
         if _arquivo_carteira is not None:
-            try:
-                _texto_carteira = _arquivo_carteira.read().decode("utf-8", errors="ignore")
-                _cnpjs = sorted(set(re.findall(r"\d{14}", re.sub(r"[^0-9\n]", "", _texto_carteira.replace(".", "").replace("/", "").replace("-", "")))))[:5000]
-                if _cnpjs:
-                    st.session_state["cnpjs_excluidos"] = _cnpjs
-                    st.success(f"{len(_cnpjs)} CNPJ(s) da sua carteira serão excluídos das buscas.")
-                else:
-                    st.warning("Não encontrei CNPJs válidos (14 dígitos) no arquivo.")
-            except Exception:
-                st.warning("Não consegui ler o arquivo. Envie CSV/TXT simples com os CNPJs.")
+            _id_upload = f"{_arquivo_carteira.name}:{_arquivo_carteira.size}"
+            if st.session_state.get("upload_carteira_id") != _id_upload:
+                st.session_state["upload_carteira_id"] = _id_upload
+                try:
+                    _texto_carteira = _arquivo_carteira.read().decode("utf-8", errors="ignore")
+                    _cnpjs = sorted(set(re.findall(r"\d{14}", re.sub(r"[^0-9\n]", "", _texto_carteira.replace(".", "").replace("/", "").replace("-", "")))))[:5000]
+                    if _cnpjs:
+                        st.session_state["cnpjs_excluidos"] = _cnpjs
+                        if salvar_cnpjs_excluidos(user_id_atual, _cnpjs):
+                            st.success(f"{len(_cnpjs)} CNPJ(s) da sua carteira serão excluídos das buscas e ficaram salvos na sua conta.")
+                        else:
+                            st.success(f"{len(_cnpjs)} CNPJ(s) da sua carteira serão excluídos das buscas nesta sessão.")
+                    else:
+                        st.warning("Não encontrei CNPJs válidos (14 dígitos) no arquivo.")
+                except Exception:
+                    st.warning("Não consegui ler o arquivo. Envie CSV/TXT simples com os CNPJs.")
         if st.session_state.get("cnpjs_excluidos"):
             st.caption(f"Excluindo {len(st.session_state['cnpjs_excluidos'])} CNPJ(s) da carteira.")
             if st.button("Remover exclusões da carteira", key="remover_exclusoes"):
+                limpar_cnpjs_excluidos(user_id_atual)
                 st.session_state.pop("cnpjs_excluidos", None)
+                st.session_state.pop("upload_carteira_id", None)
                 st.rerun()
         st.divider()
         st.write("**Alerta de empresas novas:** salve a busca atual e veja quantas empresas abriram nos últimos 7 dias neste território/segmento.")
@@ -1246,8 +1273,13 @@ with st.container(border=True):
                      "termo": st.session_state.get("termo_segmento", ""), "atividade": atividade_selecionada}
             if _novo not in _alertas:
                 _alertas.append(_novo)
-            st.success("Alerta salvo. As novidades aparecem aqui e na sua fila ao entrar.")
-        for _alerta in st.session_state.get("alertas_busca", []):
+                if salvar_alerta_busca(user_id_atual, _novo):
+                    st.success("Alerta salvo na sua conta. As novidades aparecem aqui ao entrar.")
+                else:
+                    st.success("Alerta salvo nesta sessão. As novidades aparecem aqui ao entrar.")
+            else:
+                st.info("Este alerta já está salvo.")
+        for _indice_alerta, _alerta in enumerate(list(st.session_state.get("alertas_busca", []))):
             _cond_alerta = ["cidade = ?", "TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 7 DAY"]
             _params_alerta = [_alerta["cidade"]]
             if _alerta["bairro"] != "Todos":
@@ -1260,7 +1292,14 @@ with st.container(border=True):
                 _qtd_novas = query_scalar(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {' AND '.join(_cond_alerta)}", _params_alerta)
             except Exception:
                 _qtd_novas = 0
-            st.write(f"🔔 **{_alerta['cidade']} / {_alerta['bairro']}** {_alerta.get('termo') or _alerta.get('atividade') or ''}: **{int(_qtd_novas)}** empresa(s) nova(s) nos últimos 7 dias.")
+            _col_alerta, _col_remover_alerta = st.columns([5, 1])
+            _col_alerta.write(f"🔔 **{_alerta['cidade']} / {_alerta['bairro']}** {_alerta.get('termo') or _alerta.get('atividade') or ''}: **{int(_qtd_novas)}** empresa(s) nova(s) nos últimos 7 dias.")
+            if _col_remover_alerta.button("Remover", key=f"remover_alerta_{_indice_alerta}"):
+                remover_alerta_busca(user_id_atual, _alerta)
+                st.session_state["alertas_busca"] = [
+                    a for a in st.session_state.get("alertas_busca", []) if a != _alerta
+                ]
+                st.rerun()
 
     raio_km_valor = None
     if raio_km_label != "Desativado":
@@ -2117,6 +2156,98 @@ with aba_whatsapp:
 # ABA 4: EXPORTAÇÃO (EXCLUSIVO PRO — MÁXIMO 50 LEADS POR ARQUIVO) & TAREFAS
 # ==============================================================================
 with aba_relatorios:
+    # --- FILA DO DIA: Prioridade A ainda sem atendimento, no filtro atual ---
+    st.subheader("Fila do dia")
+    st.caption("Os 20 leads de Prioridade A mais fortes do filtro atual que você ainda não atendeu. Comece por aqui.")
+    _cond_fila = f"{clausula_where} AND ({expr_score_sql}) >= 75"
+    _params_fila = list(params)
+    if cnpjs_contatados_lista:
+        _placeholders_fila = ", ".join(["?"] * len(cnpjs_contatados_lista))
+        _cond_fila += f" AND cnpj NOT IN ({_placeholders_fila})"
+        _params_fila.extend(cnpjs_contatados_lista)
+    try:
+        df_fila = query_df(f"""
+            SELECT
+                cnpj AS "CNPJ",
+                nome_exibicao AS "Empresa",
+                {expr_score_sql} AS score_pts,
+                socio_administrador AS "Sócio",
+                telefone_contato AS "Telefone",
+                bairro AS "Bairro",
+                cidade AS "Município"
+            FROM '{ARQUIVO_PARQUET}'
+            WHERE {_cond_fila}
+            ORDER BY score_pts DESC, nome_exibicao
+            LIMIT 20
+        """, _params_fila)
+    except Exception:
+        df_fila = pd.DataFrame()
+
+    def _atender_lead_da_fila(cnpj_lead: str):
+        st.session_state["f_busca"] = cnpj_lead
+        st.session_state["ponto_clicado"] = None
+        st.session_state["pagina_leads"] = 1
+        st.session_state["cnpj_selecionado_tabela"] = cnpj_lead
+
+    if df_fila.empty:
+        st.info("Nenhum lead de Prioridade A pendente neste filtro. Ajuste bairro ou segmento para montar a fila de hoje.")
+    else:
+        for _i_fila, _lead_fila in df_fila.iterrows():
+            with st.container(border=True):
+                _col_info, _col_wpp, _col_atender = st.columns([4, 1.2, 1.2])
+                _col_info.markdown(
+                    f"**{_lead_fila['Empresa']}**  \n"
+                    f"Prioridade A · {int(_lead_fila['score_pts'])} pontos · "
+                    f"{_lead_fila['Bairro']}, {_lead_fila['Município']} · Sócio: {_lead_fila['Sócio']}"
+                )
+                _link_wpp_fila = montar_link_whatsapp(
+                    _lead_fila["Telefone"], _lead_fila["Empresa"],
+                    _lead_fila["Sócio"], _lead_fila["Bairro"], _lead_fila["Município"],
+                )
+                if _link_wpp_fila:
+                    _col_wpp.link_button("WhatsApp", _link_wpp_fila, use_container_width=True)
+                else:
+                    _col_wpp.caption("Sem WhatsApp")
+                _col_atender.button(
+                    "Atender", key=f"atender_fila_{_lead_fila['CNPJ']}",
+                    on_click=_atender_lead_da_fila, args=(_lead_fila["CNPJ"],),
+                    use_container_width=True,
+                )
+        st.caption("Ao tocar em Atender, a busca filtra para esse lead e ele abre no atendimento da aba Leads.")
+
+    st.divider()
+
+    # --- KANBAN DA CARTEIRA: tarefas por status ---
+    st.subheader("Kanban da carteira")
+    st.caption("Suas tarefas agrupadas por resultado. Para mudar um cartão de coluna, abra o lead no atendimento e salve o novo resultado.")
+    _status_kanban = [
+        "Contatado - Em Negociação",
+        "Contatado - Retornar Depois",
+        "Fechado / Cliente",
+        "Contatado - Sem Interesse",
+        "Contatado - Número Inexistente",
+    ]
+    if df_contatos.empty:
+        st.info("Nenhuma tarefa registrada ainda. Atenda um lead da fila do dia para o primeiro cartão aparecer aqui.")
+    else:
+        _colunas_kanban = st.columns(len(_status_kanban))
+        for _col_kanban, _status_kanban_atual in zip(_colunas_kanban, _status_kanban):
+            with _col_kanban:
+                _cartoes = df_contatos[df_contatos["status"] == _status_kanban_atual]
+                st.markdown(f"**{_status_kanban_atual}** ({len(_cartoes)})")
+                if _cartoes.empty:
+                    st.caption("Nenhum cartão.")
+                for _, _cartao in _cartoes.head(30).iterrows():
+                    with st.container(border=True):
+                        st.markdown(f"**{_cartao['empresa']}**")
+                        if str(_cartao["data_retorno"]).strip():
+                            st.caption(f"Retorno: {_cartao['data_retorno']}")
+                        if str(_cartao["observacao"]).strip():
+                            st.caption(str(_cartao["observacao"])[:120])
+                if len(_cartoes) > 30:
+                    st.caption(f"E mais {len(_cartoes) - 30} cartão(ões) nesta coluna.")
+
+    st.divider()
     st.subheader("Exportação da Base Filtrada (Lotes de até 50 Leads)")
     st.caption("Arquivos CSV (separador ;) ou Excel com CNPJ, empresa, prioridade, sócio, telefone, atividade, porte, abertura, capital, bairro, município e endereço, além do seu status/observação quando houver.")
 
