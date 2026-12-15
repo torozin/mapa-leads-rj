@@ -831,6 +831,20 @@ if st.session_state["usuario"] is None:
 # ==============================================================================
 usuario = verificar_status_acesso(st.session_state["usuario"])
 st.session_state["usuario"] = usuario
+
+# Mantem a sessao viva: ping leve a cada 30s evita queda por inatividade
+# do websocket (celular bloqueado, troca de app, rede instavel).
+components.html(
+    """
+    <script>
+    setInterval(function(){ fetch(window.parent.location.href, {method:'HEAD', cache:'no-store'}).catch(function(){}); }, 30000);
+    document.addEventListener('visibilitychange', function(){
+      if (!document.hidden) { fetch(window.parent.location.href, {method:'HEAD', cache:'no-store'}).catch(function(){}); }
+    });
+    </script>
+    """,
+    height=0,
+)
 user_id_atual = usuario["id"]
 
 # Persistencia por usuario: alertas e exclusoes salvos na conta.
