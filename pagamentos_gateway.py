@@ -44,9 +44,33 @@ def _asaas_request(endpoint: str, method: str = "GET", payload: dict | None = No
         return False, {"error": f"Falha de comunicação com o gateway: {e}"}
 
 
+def _nao_encontrado(res: dict) -> bool:
+    return "404" in str(res.get("error", ""))
+
+
+def _limpar_ids_gateway(perfil: dict) -> None:
+    """Apaga IDs gravados de outro ambiente (ex.: sandbox) do perfil."""
+    perfil["id_cliente_gateway"] = None
+    perfil["id_assinatura_gateway"] = None
+    try:
+        supabase = get_supabase()
+        supabase.table("perfis_usuarios").update(
+            {"id_cliente_gateway": None, "id_assinatura_gateway": None}
+        ).eq("id", perfil["id"]).execute()
+    except Exception:
+        pass
+
+
 def garantir_cliente_gateway(perfil: dict) -> tuple[bool, str]:
     if perfil.get("id_cliente_gateway"):
-        return True, perfil["id_cliente_gateway"]
+        ok, res = _asaas_request(f"/customers/{perfil['id_cliente_gateway']}", method="GET")
+        if ok:
+            return True, perfil["id_cliente_gateway"]
+        if _nao_encontrado(res):
+            # ID criado em outro ambiente (sandbox): limpa e recria abaixo.
+            _limpar_ids_gateway(perfil)
+        else:
+            return False, res.get("error", "Não foi possível validar o cliente no gateway.")
 
     payload = {
         "name": perfil["nome"],
@@ -135,8 +159,15 @@ def sincronizar_status_assinatura_asaas(perfil: dict) -> tuple[bool, str]:
 
     if sub_id:
         ok, res = _asaas_request(f"/subscriptions/{sub_id}/payments", method="GET")
+        if not ok and _nao_encontrado(res):
+            # Assinatura de outro ambiente (sandbox): trata como sem assinatura.
+            _limpar_ids_gateway(perfil)
+            return False, "Nenhuma assinatura gerada nesta conta ainda."
     elif cli_id:
         ok, res = _asaas_request(f"/payments?customer={cli_id}", method="GET")
+        if not ok and _nao_encontrado(res):
+            _limpar_ids_gateway(perfil)
+            return False, "Nenhuma assinatura gerada nesta conta ainda."
     else:
         return False, "Nenhuma assinatura gerada nesta conta ainda."
 
