@@ -967,7 +967,7 @@ def carregar_tarefas_df(forcar_reload: bool = False) -> pd.DataFrame:
             if r.get("atualizado_em"):
                 try:
                     dt_iso = str(r["atualizado_em"]).replace("Z", "+00:00")
-                    dt_att = datetime.fromisoformat(dt_iso).strftime("%d/%m/%Y %H:%M")
+                    dt_att = (datetime.fromisoformat(dt_iso) - __import__("datetime").timedelta(hours=3)).strftime("%d/%m/%Y %H:%M")
                 except ValueError:
                     dt_att = str(r["atualizado_em"])[:16]
 
@@ -1774,7 +1774,7 @@ with aba_operacao:
                 st.session_state["pagina_leads"] = 1
                 st.rerun()
 
-        clausula_tabela = f"{clausula_where} AND ABS(({expr_lat}) - {lat_c}) < 0.00015 AND ABS(({expr_lon}) - {lon_c}) < 0.00015"
+        clausula_tabela = f"{clausula_where} AND ABS(({expr_lat}) - {lat_c}) < 0.001 AND ABS(({expr_lon}) - {lon_c}) < 0.001"
     else:
         clausula_tabela = clausula_where
 
