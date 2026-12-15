@@ -1320,7 +1320,12 @@ with aba_mapa:
         LIMIT {LIMITE_PONTOS_MAPA}
     """, params)
 
-    st.caption(f"Exibindo **{len(pontos_unicos):,}** locais distintos. Clique em um marcador no mapa para filtrar os CNPJs daquele local na aba Lista & Atendimento.".replace(",", "."))
+    st.caption(
+        f"Exibindo **{len(pontos_unicos):,}** locais georreferenciados distintos "
+        f"(limite de {LIMITE_PONTOS_MAPA} pontos, priorizando os locais com mais empresas) "
+        f"de **{int(total_filtrado):,}** empresas filtradas. "
+        "Clique em um marcador no mapa para filtrar os CNPJs daquele local na aba Lista & Atendimento.".replace(",", ".")
+    )
 
     if raio_km_valor is not None:
         lat_centro, lon_centro, zoom_inicial = lat_usuario_input, lon_usuario_input, 15
@@ -1331,7 +1336,9 @@ with aba_mapa:
     else:
         lat_centro, lon_centro, zoom_inicial = -22.9068, -43.1729, 10
 
-    mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="CartoDB positron")
+    # Tiles do OpenStreetMap: não exigem chave de API (os tiles gratuitos da
+    # CARTO/CartoDB passaram a exibir "API KEY REQUIRED" sem chave).
+    mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="OpenStreetMap")
 
     if raio_km_valor is not None:
         folium.Marker(
