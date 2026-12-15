@@ -235,26 +235,38 @@ def verificar_status_acesso(perfil: dict) -> dict:
     dias_restantes = 0
     acesso_liberado = False
     pode_exportar = False
+    data_fim_fmt = "não informada"
 
-    if plano == "pro" and status_ass == "active":
-        acesso_liberado = True
-        pode_exportar = True
-        dias_restantes = 999
-    elif validade_str:
+    dt_val = None
+    if validade_str:
         try:
             dt_val = datetime.fromisoformat(str(validade_str).replace("Z", "+00:00"))
-            agora = datetime.now(timezone.utc)
-            delta = dt_val - agora
-            if delta.total_seconds() > 0:
-                acesso_liberado = True
-                dias_restantes = max(1, delta.days + (1 if delta.seconds > 0 else 0))
+            if dt_val.tzinfo is None:
+                dt_val = dt_val.replace(tzinfo=timezone.utc)
+            data_fim_fmt = dt_val.astimezone().strftime("%d/%m/%Y")
         except Exception:
-            acesso_liberado = False
+            dt_val = None
+
+    agora = datetime.now(timezone.utc)
+    validade_vigente = dt_val is not None and dt_val > agora
+    if validade_vigente:
+        delta = dt_val - agora
+        dias_restantes = max(1, delta.days + (1 if delta.seconds > 0 else 0))
+        acesso_liberado = True
+
+    # PRO ativo ou cancelado ainda dentro do período pago mantém os benefícios.
+    if plano == "pro" and status_ass in ("active", "canceled_pending_end"):
+        if validade_vigente or dt_val is None:
+            acesso_liberado = True
+            pode_exportar = True
+            if dt_val is None:
+                dias_restantes = 999
 
     perfil_atualizado = dict(perfil)
     perfil_atualizado["acesso_liberado"] = acesso_liberado
     perfil_atualizado["pode_exportar"] = pode_exportar
     perfil_atualizado["dias_restantes"] = dias_restantes
+    perfil_atualizado["data_fim_fmt"] = data_fim_fmt
     return perfil_atualizado
 
 

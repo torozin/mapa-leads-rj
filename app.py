@@ -12,6 +12,7 @@ import streamlit.components.v1 as components
 import pandas as pd
 import folium
 from streamlit_folium import st_folium
+from folium.plugins import MarkerCluster
 
 from auth_db import (
     get_supabase,
@@ -75,7 +76,7 @@ st.markdown("""
     /* 1. Fundo cinza-azulado com trilha de pegadas vindo do canto inferior direito até a borda do quadro */
     .stApp {
         background-color: #E2E8F0;
-        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 900' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='%2394A3B8' fill-opacity='0.45'%3E%3Cg transform='translate(1360, 845) rotate(-42)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1250, 785) rotate(-52)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1180, 685) rotate(-38)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1070, 625) rotate(-48)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1010, 525) rotate(-35)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
+        background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1440 900' preserveAspectRatio='xMidYMid slice'%3E%3Cg fill='%2394A3B8' fill-opacity='0.16'%3E%3Cg transform='translate(1360, 845) rotate(-42)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1250, 785) rotate(-52)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1180, 685) rotate(-38)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1070, 625) rotate(-48)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3Cg transform='translate(1010, 525) rotate(-35)'%3E%3Cellipse cx='0' cy='14' rx='15' ry='12'/%3E%3Cellipse cx='-16' cy='-6' rx='6' ry='8.5'/%3E%3Cellipse cx='-5' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='7' cy='-13' rx='6' ry='9'/%3E%3Cellipse cx='16' cy='-4' rx='6' ry='8.5'/%3E%3C/g%3E%3C/g%3E%3C/svg%3E");
         background-repeat: no-repeat;
         background-position: right bottom;
         background-size: cover;
@@ -92,8 +93,8 @@ st.markdown("""
         z-index: 20;
     }
     .torozin-mascote-topo img {
-        width: 280px;
-        max-width: 82%;
+        width: 175px;
+        max-width: 52%;
         height: auto;
         mix-blend-mode: multiply;
         filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.16));
@@ -394,6 +395,22 @@ if "gps_lat" in st.query_params and "gps_lon" in st.query_params:
         pass
 
 
+def rotulo_forma_pagamento(forma: str) -> str:
+    return {
+        "CREDIT_CARD": "Cartão de crédito",
+        "PIX": "Pix",
+        "DEBIT_ACCOUNT": "Débito em conta (DCC)",
+        "BOLETO": "Boleto",
+    }.get(str(forma or "").upper(), str(forma or "não informada"))
+
+
+def formatar_data_br(valor) -> str:
+    try:
+        return datetime.fromisoformat(str(valor).replace("Z", "+00:00")).strftime("%d/%m/%Y")
+    except Exception:
+        return str(valor or "-")[:10]
+
+
 def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str = "sub"):
     """Componente reutilizável de assinatura (Cartão, Pix e DCC) com oferta De R$ 59,90 por R$ 29,90."""
     c_info1, c_info2, c_info3 = st.columns(3)
@@ -403,7 +420,7 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
     )
     c_info2.metric(
         "Vigência do Acesso até",
-        perfil_usuario.get("data_fim_fmt", "-"),
+        perfil_usuario.get("data_fim_fmt", "não informada"),
     )
     c_info3.metric(
         "Status da Renovação",
@@ -493,10 +510,10 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
     # Caso possua assinatura ativa com renovação automática -> exibe botão de cancelamento preservando o ciclo pago
     else:
         with st.container(border=True):
-            st.success(f"✅ Sua assinatura **Torozin PRO** está ativa via **{perfil_usuario.get('forma_pagamento', '')}**.")
+            st.success(f"✅ Sua assinatura **Torozin PRO** está ativa via **{rotulo_forma_pagamento(perfil_usuario.get('forma_pagamento', ''))}**.")
             st.write(
                 f"Caso deseje cancelar a renovação automática, você **não perde o período já pago**: "
-                f"seu acesso completo permanece ativo até **{perfil_usuario.get('data_fim_fmt', '-')}**."
+                f"seu acesso completo permanece ativo até **{perfil_usuario.get('data_fim_fmt', 'não informada')}**."
             )
             confirmar_canc = st.checkbox(
                 "Confirmo que desejo cancelar a renovação automática da minha assinatura.",
@@ -520,8 +537,17 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
     if not pags:
         st.info("Nenhum pagamento registrado nesta conta até o momento.")
     else:
-        df_pags = pd.DataFrame(pags)[["data_pagamento", "forma_pagamento", "valor", "status", "fim_ciclo"]]
-        df_pags.columns = ["Data Pagamento", "Modalidade", "Valor (R$)", "Status", "Acesso Válido Até"]
+        df_pags = pd.DataFrame(pags)[["data_pagamento", "forma_pagamento", "valor", "status", "fim_ciclo"]].copy()
+        df_pags["data_pagamento"] = df_pags["data_pagamento"].apply(formatar_data_br)
+        df_pags["fim_ciclo"] = df_pags["fim_ciclo"].apply(formatar_data_br)
+        df_pags["forma_pagamento"] = df_pags["forma_pagamento"].apply(rotulo_forma_pagamento)
+        df_pags["valor"] = df_pags["valor"].apply(
+            lambda v: f"R$ {float(v):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        )
+        df_pags["status"] = df_pags["status"].replace(
+            {"CONFIRMED": "Confirmado", "RECEIVED": "Recebido", "PENDING": "Pendente"}
+        )
+        df_pags.columns = ["Data Pagamento", "Modalidade", "Valor", "Status", "Acesso Válido Até"]
         st.dataframe(df_pags, use_container_width=True, hide_index=True)
 
 
@@ -558,7 +584,15 @@ if st.session_state["usuario"] is None:
                 <div style="text-align: center; padding-top: 8px; margin-bottom: 14px;">
                     <h2 style="margin: 0; color: #0F172A; font-weight: 800; letter-spacing: -0.5px;">TOROZIN</h2>
                     <p style="margin: 4px 0 0 0; color: #475569; font-size: 13.5px;">
-                        Inteligência em Leads B2B no Rio de Janeiro
+                        Encontre empresas do RJ por bairro e segmento e aborde direto no WhatsApp.
+                    </p>
+                    <p style="margin: 8px 0 0 0; color: #334155; font-size: 12.5px; line-height: 1.5;">
+                        🗺️ Mapa e filtros por município, bairro, rua e CNAE<br>
+                        📱 Contatos para abordagem e tarefas de retorno<br>
+                        📊 Exportação de listas no plano PRO
+                    </p>
+                    <p style="margin: 8px 0 0 0; color: #166534; font-size: 12.5px; font-weight: 700;">
+                        7 dias grátis, sem cartão de crédito · Depois, PRO por R$ 29,90/mês na promoção
                     </p>
                 </div>
                 """,
@@ -606,8 +640,8 @@ if st.session_state["usuario"] is None:
 
                 if st.session_state["modo_auth"] == "entrar":
                     with st.form("form_login"):
-                        email_login = st.text_input("E-mail cadastrado", placeholder="seuemail@empresa.com.br")
-                        senha_login = st.text_input("Senha", type="password", placeholder="••••••••")
+                        email_login = st.text_input("E-mail cadastrado", placeholder="seuemail@empresa.com.br", key="email_login_input")
+                        senha_login = st.text_input("Senha", type="password", placeholder="Sua senha")
                         if st.form_submit_button("Acessar Plataforma", use_container_width=True):
                             if not email_login or not senha_login:
                                 st.warning("Informe seu e-mail e senha.")
@@ -620,7 +654,7 @@ if st.session_state["usuario"] is None:
                                     st.error(resultado)
 
                     with st.expander("Esqueci minha senha"):
-                        email_rec = st.text_input("Informe seu e-mail cadastrado", key="rec_email_input")
+                        email_rec = st.text_input("Informe seu e-mail cadastrado", value=st.session_state.get("email_login_input", ""), key="rec_email_input", help="Confira também a caixa de spam/lixo eletrônico. O link tem validade limitada.")
                         if st.button("Enviar link de recuperação", key="btn_enviar_rec", use_container_width=True):
                             if email_rec:
                                 ok_s, msg_s = solicitar_recuperacao_senha(email_rec)
@@ -632,7 +666,7 @@ if st.session_state["usuario"] is None:
                                 st.warning("Digite o e-mail acima.")
 
                     with st.expander("Não recebeu o e-mail de ativação?"):
-                        email_reenvio = st.text_input("Digite seu e-mail cadastrado", key="reenvio_email")
+                        email_reenvio = st.text_input("Digite seu e-mail cadastrado", value=st.session_state.get("email_login_input", ""), key="reenvio_email", help="Confira também a caixa de spam/lixo eletrônico.")
                         if st.button("Reenviar link de confirmação", use_container_width=True):
                             if email_reenvio:
                                 _, msg_r = reenviar_email_confirmacao(email_reenvio)
@@ -657,14 +691,17 @@ if st.session_state["usuario"] is None:
                     )
                     with st.form("form_cadastro"):
                         nome_cad = st.text_input("Nome Completo ou Razão Social *")
-                        doc_cad = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado")
+                        doc_cad = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado", help="Usado para identificar sua conta e evitar cadastros duplicados. Aceita com ou sem pontuação.")
                         email_cad = st.text_input("Seu melhor E-mail *")
-                        whats_cad = st.text_input("WhatsApp com DDD *", placeholder="(21) 99999-9999")
+                        whats_cad = st.text_input("WhatsApp com DDD *", placeholder="(21) 99999-9999", help="Usado apenas para suporte e avisos da sua conta. Sem spam.")
                         senha_cad = st.text_input("Crie uma Senha (mín. 6 caracteres) *", type="password")
+                        aceite_cad = st.checkbox("Li e concordo com o resumo de termos e privacidade abaixo. *")
 
                         if st.form_submit_button("Começar meus 7 Dias Grátis", use_container_width=True):
                             if not (nome_cad and doc_cad and email_cad and whats_cad and senha_cad):
                                 st.warning("Todos os campos marcados com * são obrigatórios.")
+                            elif not aceite_cad:
+                                st.warning("Para começar o teste, confirme o aceite dos termos e privacidade.")
                             else:
                                 ok, msg = cadastrar_usuario(nome_cad, email_cad, doc_cad, whats_cad, senha_cad)
                                 if ok:
@@ -672,6 +709,14 @@ if st.session_state["usuario"] is None:
                                 else:
                                     st.error(msg)
 
+            with st.expander("Termos e privacidade (resumo)"):
+                st.write(
+                    "O Torozin organiza dados públicos de empresas (base de CNPJs) para prospecção B2B no RJ. "
+                    "Seus dados de cadastro (nome, CPF/CNPJ, e-mail e WhatsApp) são usados para criar e proteger sua conta, "
+                    "prestar suporte e processar a assinatura, sem venda dos seus dados pessoais. "
+                    "O teste dura 7 dias, sem cartão; depois, o PRO promocional custa R$ 29,90/mês e pode ser cancelado "
+                    "mantendo o acesso até o fim do período já pago. Dúvidas: suporte pelo WhatsApp abaixo."
+                )
             st.markdown(
                 f"""
                 <div style="text-align: center; margin-top: 14px; padding-top: 10px; border-top: 1px solid #E2E8F0;">
@@ -702,9 +747,9 @@ with col_titulo:
 with col_plano:
     if usuario["pode_exportar"]:
         if usuario.get("renovacao_automatica"):
-            st.success(f"⭐ **{usuario['nome']}** | Plano PRO (até {usuario.get('data_fim_fmt', '-')})")
+            st.success(f"⭐ **{usuario['nome']}** | Plano PRO (até {usuario.get('data_fim_fmt', 'não informada')})")
         else:
-            st.warning(f"⭐ **{usuario['nome']}** | PRO Cancelado (ativo até {usuario.get('data_fim_fmt', '-')})")
+            st.warning(f"⭐ **{usuario['nome']}** | PRO Cancelado (ativo até {usuario.get('data_fim_fmt', 'não informada')})")
     elif usuario["acesso_liberado"]:
         st.info(f"⏳ **{usuario['nome']}** | Teste Grátis: **{usuario['dias_restantes']} dia(s)**")
     else:
@@ -846,7 +891,7 @@ def montar_link_whatsapp(telefone_str: str, empresa: str, socio: str, bairro: st
     digitos = re.sub(r"\D", "", str(telefone_str))
     if len(digitos) in (10, 11):
         digitos = "55" + digitos
-    if len(digitos) < 12:
+    if len(digitos) < 12 or len(set(digitos[-8:])) == 1:
         return ""
     if config_wpp.get("habilitado", True) and config_wpp.get("template", "").strip():
         msg_final = formatar_mensagem_whatsapp(
@@ -950,69 +995,86 @@ def listar_opcoes_distintas(coluna, cidade, bairro):
     return df_op['val'].tolist()
 
 
+def limpar_filtros():
+    for chave in [
+        "f_municipio", "f_bairro", "f_status", "f_abertura", "f_rua", "f_busca",
+        "f_celular", "f_socio", "f_raio", "f_ordem", "f_grupo", "f_porte",
+        "f_natureza", "f_idade", "f_capital", "f_atividade",
+    ]:
+        st.session_state.pop(chave, None)
+    st.session_state["pagina_leads"] = 1
+    st.session_state["ponto_clicado"] = None
+    st.session_state["cnpj_selecionado_tabela"] = None
+
+
 # --- BARRA DE FILTROS COMPACTA (PC E CELULAR) ---
 with st.container(border=True):
     col1, col2, col_st, col_rec = st.columns([1.8, 1.8, 1.5, 1.5])
     with col1:
         municipios_qtd = listar_municipios()
         opcoes_cidades = [f"{c} ({q:,})".replace(",", ".") for c, q in municipios_qtd]
-        cidade_label = st.selectbox("Município", options=opcoes_cidades)
+        cidade_label = st.selectbox("Município", options=opcoes_cidades, key="f_municipio")
         cidade_selecionada = cidade_label.rsplit(" (", 1)[0]
     with col2:
         bairros_qtd = listar_bairros(cidade_selecionada)
         opcoes_bairros = ["Todos"] + [f"{b} ({q:,})".replace(",", ".") for b, q in bairros_qtd]
-        bairro_label = st.selectbox("Bairro", options=opcoes_bairros)
+        bairro_label = st.selectbox("Bairro", options=opcoes_bairros, key="f_bairro")
         bairro_selecionado = bairro_label.rsplit(" (", 1)[0] if bairro_label != "Todos" else "Todos"
     with col_st:
         filtro_contato = st.selectbox(
-            "Meus Contatos (Status)",
-            [
+            "Meus Contatos (Status)", options=[
                 "Todos",
                 "Apenas Não Contatados",
                 "Retornos Pendentes (Hoje/Atrasados)",
                 "Apenas Já Contatados"
-            ]
+            ], key="f_status"
         )
     with col_rec:
         filtro_abertura = st.selectbox(
-            "Recém-Abertas",
-            [
+            "Recém-Abertas", options=[
                 "Todas as Datas",
                 "Últimos 30 dias",
                 "Últimos 60 dias",
                 "Últimos 90 dias",
                 "Últimos 6 meses",
                 "Abertas este ano"
-            ]
+            ], key="f_abertura"
         )
 
     col_rua, col_busca = st.columns(2)
     with col_rua:
         busca_logradouro = st.text_input(
             "Filtrar por Rua / Logradouro (ex.: Felipe Cardoso, Av Brasil)",
-            placeholder="Digite o nome da rua para atuação em campo..."
+            placeholder="Digite o nome da rua para atuação em campo...", key="f_rua"
         ).strip()
     with col_busca:
         busca_texto = st.text_input(
             "Busca Rápida (Empresa, Sócio ou CNPJ)",
-            placeholder="Digite nome, sócio ou número de CNPJ..."
+            placeholder="Digite nome, sócio ou número de CNPJ...", key="f_busca"
         ).strip()
 
     col_chk1, col_chk2, col_raio, col_ord = st.columns([1.5, 1.6, 1.4, 1.5])
     with col_chk1:
-        somente_celular = st.checkbox("Somente Celular / WhatsApp", value=False)
+        somente_celular = st.checkbox("Somente Celular / WhatsApp", value=False, key="f_celular")
     with col_chk2:
-        somente_com_socio = st.checkbox("Somente com Sócio Identificado", value=False)
+        somente_com_socio = st.checkbox("Somente com Sócio Identificado", value=False, key="f_socio")
     with col_raio:
         raio_km_label = st.selectbox(
-            "Perto de Mim (Raio)",
-            ["Desativado", "0.5 km (500m)", "1 km", "2 km", "5 km", "10 km"]
+            "Perto de Mim (Raio)", options=["Desativado", "0.5 km (500m)", "1 km", "2 km", "5 km", "10 km"], key="f_raio"
         )
     with col_ord:
         ordenacao_escolhida = st.selectbox(
             "Ordenar lista por",
-            ["Maior Score (Potencial)", "Endereço / Rua (A-Z)", "Mais Recentes Primeiro", "Mais Próximos (GPS)"]
+            options=["Maior Score (Potencial)", "Endereço / Rua (A-Z)", "Mais Recentes Primeiro", "Mais Próximos (GPS)"],
+            key="f_ordem",
         )
+
+    atividade_selecionada = st.selectbox(
+        "Segmento / Atividade Principal (CNAE)",
+        ["Todas"] + listar_opcoes_distintas("atividade_principal", cidade_selecionada, bairro_selecionado),
+        key="f_atividade",
+    )
+    st.button("Limpar filtros", on_click=limpar_filtros)
 
     raio_km_valor = None
     if raio_km_label != "Desativado":
@@ -1061,45 +1123,38 @@ with st.container(border=True):
             )
             lon_usuario_input = st.number_input("Longitude de Referência", value=float(lon_ref_padrao), format="%.6f")
 
-    with st.expander("Filtros Avançados (Grupo Econômico, Sócio Multi-CNPJ, Porte, Natureza, Idade, Capital e CNAE)", expanded=False):
+    with st.expander("Filtros Avançados (Grupo Econômico, Sócio Multi-CNPJ, Porte, Natureza, Idade e Capital)", expanded=False):
         col_grp_adv, col3, col4 = st.columns([1.4, 1, 1])
         with col_grp_adv:
             filtro_grupo_economico = st.selectbox(
                 "Grupo Econômico / Multi-CNPJ",
-                [
+                options=[
                     "Todas as empresas",
                     "Grupo Econômico (Matriz / Filiais - Raiz CNPJ)",
                     "Sócio-Administrador com 2+ Empresas (Multi-CNPJ)",
                     "Ambos (Raiz CNPJ ou Sócio Multi-CNPJ)"
-                ]
+                ], key="f_grupo"
             )
         with col3:
             classificacao_selecionada = st.selectbox(
-                "Porte / Regime",
-                ["Todas"] + listar_opcoes_distintas("classificacao", cidade_selecionada, bairro_selecionado)
+                "Porte / Regime", options=["Todas"] + listar_opcoes_distintas("classificacao", cidade_selecionada, bairro_selecionado), key="f_porte"
             )
         with col4:
             natureza_selecionada = st.selectbox(
-                "Natureza Jurídica",
-                ["Todas"] + listar_opcoes_distintas("natureza_juridica", cidade_selecionada, bairro_selecionado)
+                "Natureza Jurídica", options=["Todas"] + listar_opcoes_distintas("natureza_juridica", cidade_selecionada, bairro_selecionado), key="f_natureza"
             )
 
         col5, col6, col7 = st.columns(3)
         with col5:
             idade_selecionada = st.selectbox(
-                "Idade da Empresa",
-                ["Todas"] + listar_opcoes_distintas("faixa_idade", cidade_selecionada, bairro_selecionado)
+                "Idade da Empresa", options=["Todas"] + listar_opcoes_distintas("faixa_idade", cidade_selecionada, bairro_selecionado), key="f_idade"
             )
         with col6:
             capital_selecionado = st.selectbox(
-                "Faixa de Capital Social",
-                ["Todas"] + listar_opcoes_distintas("faixa_capital", cidade_selecionada, bairro_selecionado)
+                "Faixa de Capital Social", options=["Todas"] + listar_opcoes_distintas("faixa_capital", cidade_selecionada, bairro_selecionado), key="f_capital"
             )
         with col7:
-            atividade_selecionada = st.selectbox(
-                "Atividade Principal (CNAE)",
-                ["Todas"] + listar_opcoes_distintas("atividade_principal", cidade_selecionada, bairro_selecionado)
-            )
+            st.caption("Segmento/CNAE ficou nos filtros principais, acima.")
 
 if "Sócio" in filtro_grupo_economico:
     st.warning(
@@ -1162,7 +1217,7 @@ if filtro_abertura != "Todas as Datas":
     condicoes.append(f"TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= {limite_dt_sql}")
 
 if somente_celular:
-    condicoes.append("REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$')")
+    condicoes.append("REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%99999-9999%' AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%999999999%'")
 
 if somente_com_socio:
     condicoes.append("socio_administrador IS NOT NULL AND TRIM(socio_administrador) != '' AND LOWER(socio_administrador) NOT LIKE '%não%'")
@@ -1255,7 +1310,7 @@ else:
 
 expr_score_sql = """
     (
-        CASE WHEN REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') THEN 35 ELSE 0 END +
+        CASE WHEN REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%99999-9999%' AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%999999999%' THEN 35 ELSE 0 END +
         CASE
             WHEN TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 90 DAY THEN 25
             WHEN TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= CURRENT_DATE - INTERVAL 365 DAY THEN 15
@@ -1292,6 +1347,16 @@ m1.metric("Empresas Filtradas", f"{total_filtrado:,}".replace(",", "."))
 m2.metric("Meus Leads Contatados", f"{len(df_contatos):,}".replace(",", "."))
 m3.metric("Meus Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
 m4.metric("Meus Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()) if not df_contatos.empty else 0:,}".replace(",", "."))
+
+with st.expander("🚀 Como começar (60 segundos)", expanded=False):
+    st.write(
+        "**1.** Escolha município, bairro e segmento (CNAE nos Filtros Avançados).  "
+        "**2.** Selecione um lead na lista.  "
+        "**3.** Chame no WhatsApp pelo painel de atendimento.  "
+        "**4.** Registre o resultado e agende o retorno.\n\n"
+        "**Score (0–100):** celular/WhatsApp válido (35) + empresa recente (até 25) + porte (até 25) + sócio identificado (15). "
+        "Ele prioriza a abordagem, mas confira telefone e atividade antes de contatar."
+    )
 
 # --- NAVEGAÇÃO EM ABAS ---
 aba_operacao, aba_mapa, aba_whatsapp, aba_relatorios, aba_assinatura = st.tabs([
@@ -1354,6 +1419,7 @@ with aba_mapa:
             fill_opacity=0.08
         ).add_to(mapa)
 
+    cluster_mapa = MarkerCluster(name="Leads").add_to(mapa)
     for _, row in pontos_unicos.iterrows():
         qtd = int(row['qtd_empresas'])
         raio = 7 if qtd == 1 else (9 if qtd <= 5 else (11 if qtd <= 20 else 14))
@@ -1372,7 +1438,7 @@ with aba_mapa:
             fill_color=cor,
             fill_opacity=0.85,
             tooltip=texto_tooltip
-        ).add_to(mapa)
+        ).add_to(cluster_mapa)
 
     retorno_mapa = st_folium(
         mapa,
@@ -1492,7 +1558,17 @@ with aba_operacao:
             f"(Página **{pagina_atual:,}** de **{total_paginas:,}**). Selecione uma linha para atender.".replace(",", ".")
         )
         
-        altura_tabela_dinamica = min(960, max(180, (len(df_previa) + 1) * 35 + 12))
+        if df_previa.empty:
+            st.warning("Nenhum lead encontrado com os filtros atuais. Amplie o bairro/segmento ou limpe os filtros.")
+        else:
+            ordem_colunas = [
+                "Empresa", "Score", "Status", "Telefone", "Bairro", "Município",
+                "Atividade Principal", "Sócio-Administrador", "Contato", "Retorno",
+                "Obs.", "Dist.", "Endereço Completo", "Abertura", "Porte / Regime",
+                "Natureza Jurídica", "Capital Social", "CNPJ",
+            ]
+            df_previa = df_previa[[c for c in ordem_colunas if c in df_previa.columns]]
+
         altura_tabela_dinamica = min(960, max(180, (len(df_previa) + 1) * 35 + 12))
 
         evento_tabela = st.dataframe(
@@ -1585,6 +1661,7 @@ with aba_operacao:
             linha_cliente = matches_cli.iloc[0] if not matches_cli.empty else df_previa.iloc[0]
 
             status_opcoes = [
+                "Selecione o resultado",
                 "Contatado - Em Negociação",
                 "Contatado - Retornar Depois",
                 "Contatado - Sem Interesse",
@@ -1669,6 +1746,15 @@ with aba_operacao:
                 </div>
                 """
                 st.markdown(cartao_html, unsafe_allow_html=True)
+                if link_wpp and config_wpp.get("habilitado", True) and config_wpp.get("template", "").strip():
+                    st.caption(
+                        "Mensagem que será preenchida no WhatsApp: "
+                        + formatar_mensagem_whatsapp(
+                            config_wpp["template"], linha_cliente["Empresa"],
+                            linha_cliente["Sócio-Administrador"], linha_cliente["Bairro"],
+                            linha_cliente["Município"],
+                        )
+                    )
 
             # --- RADAR DE SÓCIO-ADMINISTRADOR / GRUPO ECONÔMICO ---
             socio_limpo = str(linha_cliente["Sócio-Administrador"]).replace(".", "").strip()
@@ -1719,20 +1805,22 @@ with aba_operacao:
                             st.session_state["cnpj_selecionado_tabela"] = cnpj_novo_grp
                             st.rerun()
 
+            agendar_retorno = st.checkbox(
+                "Agendar data de retorno (follow-up)",
+                value=(retorno_anterior_date is not None),
+                key=f"agendar_retorno_{cnpj_atual_form}",
+            )
             with st.form(key=f"form_contato_{cnpj_atual_form}"):
                 status_escolhido = st.selectbox(
                     "Resultado do Contato (Visível apenas para você)",
                     options=status_opcoes,
                     index=idx_status_padrao
                 )
-                agendar_retorno = st.checkbox(
-                    "Agendar data de retorno (follow-up)",
-                    value=(retorno_anterior_date is not None)
-                )
                 data_ret_input = st.date_input(
                     "Data do próximo retorno",
                     value=retorno_anterior_date if retorno_anterior_date else date.today(),
-                    format="DD/MM/YYYY"
+                    format="DD/MM/YYYY",
+                    disabled=not agendar_retorno,
                 )
                 obs_texto = st.text_area(
                     "Observação Privada",
@@ -1742,7 +1830,9 @@ with aba_operacao:
                 )
                 btn_salvar = st.form_submit_button("Salvar Minha Tarefa", icon=":material/save:", use_container_width=True)
 
-                if btn_salvar:
+                if btn_salvar and status_escolhido == "Selecione o resultado":
+                    st.warning("Selecione o resultado do contato antes de salvar.")
+                elif btn_salvar:
                     data_ret_str = data_ret_input.strftime("%d/%m/%Y") if agendar_retorno else ""
                     with st.spinner("Salvando na sua conta..."):
                         salvar_contato_usuario(
@@ -1810,6 +1900,7 @@ with aba_whatsapp:
 # ==============================================================================
 with aba_relatorios:
     st.subheader("Exportação da Base Filtrada (Lotes de até 50 Leads)")
+    st.caption("Arquivos CSV (separador ;) ou Excel com CNPJ, empresa, score, sócio, telefone, atividade, porte, abertura, capital, bairro, município e endereço, além do seu status/observação quando houver.")
 
     if not usuario["pode_exportar"]:
         with st.container(border=True):
@@ -1897,6 +1988,24 @@ with aba_relatorios:
                         icon=":material/download:",
                         use_container_width=True
                     )
+
+    st.divider()
+    st.subheader("📅 Retornos de hoje e atrasados")
+    if df_contatos.empty:
+        st.info("Nenhum retorno agendado ainda.")
+    else:
+        df_retornos = df_contatos[df_contatos["data_retorno"].apply(retorno_vencido_ou_hoje)]
+        if df_retornos.empty:
+            st.success("Nenhum retorno vencendo hoje. 🎉")
+        else:
+            st.dataframe(
+                df_retornos.rename(columns={
+                    "empresa": "Empresa", "cnpj": "CNPJ", "status": "Status",
+                    "data_retorno": "Retorno", "observacao": "Observação",
+                })[["Empresa", "CNPJ", "Status", "Retorno", "Observação"]],
+                use_container_width=True, hide_index=True,
+            )
+            st.caption("Use o filtro “Meus Contatos (Status)” → “Retornos Pendentes” na lista para abrir e abordar esses leads.")
 
     st.divider()
     st.subheader("Minhas Tarefas & Histórico Privado de Contatos")
