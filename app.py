@@ -488,7 +488,9 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
     c_info1, c_info2, c_info3 = st.columns(3)
     c_info1.metric(
         "Plano Atual",
-        "TOROZIN PRO" if perfil_usuario.get("pode_exportar") else "FREE TRIAL / EXPIRADO",
+        "VITALÍCIO"
+        if perfil_usuario.get("vitalicio")
+        else ("TOROZIN PRO" if perfil_usuario.get("pode_exportar") else "FREE TRIAL / EXPIRADO"),
     )
     c_info2.metric(
         "Vigência do Acesso até",
@@ -496,13 +498,17 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
     )
     c_info3.metric(
         "Status da Renovação",
-        "Automática Ativa" if perfil_usuario.get("renovacao_automatica") else "Cancelada / Sem Renovação",
+        "Não se aplica"
+        if perfil_usuario.get("vitalicio")
+        else ("Automática Ativa" if perfil_usuario.get("renovacao_automatica") else "Cancelada / Sem Renovação"),
     )
 
     st.divider()
 
+    if perfil_usuario.get("vitalicio"):
+        st.success("✅ Você tem **acesso vitalício** ao Torozin PRO, sem mensalidade e sem vencimento.")
     # Caso o usuário NÃO tenha renovação automática ativa -> exibe oferta promocional e opções de pagamento
-    if not perfil_usuario.get("renovacao_automatica"):
+    elif not perfil_usuario.get("renovacao_automatica"):
         preco_cheio_fmt = f"R$ {VALOR_CHEIO_PRO:,.2f}".replace(".", ",")
         preco_promo_fmt = f"R$ {VALOR_MENSAL_PRO:,.2f}".replace(".", ",")
 
@@ -842,7 +848,9 @@ col_titulo, col_plano, col_sair = st.columns([4.2, 2.3, 1])
 with col_titulo:
     st.title("Torozin — Leads do RJ")
 with col_plano:
-    if usuario["pode_exportar"]:
+    if usuario.get("vitalicio"):
+        st.success(f"⭐ **{usuario['nome']}** | Plano Vitalício")
+    elif usuario["pode_exportar"]:
         if usuario.get("renovacao_automatica"):
             st.success(f"⭐ **{usuario['nome']}** | Plano PRO (até {usuario.get('data_fim_fmt', 'não informada')})")
         else:

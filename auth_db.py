@@ -227,9 +227,21 @@ def concluir_redefinicao_senha(
         return False, "Link expirado ou já utilizado. Solicite uma nova recuperação de senha."
 
 
+def _normalizar_texto(valor) -> str:
+    import unicodedata
+
+    texto = unicodedata.normalize("NFKD", str(valor or ""))
+    return "".join(c for c in texto if not unicodedata.combining(c)).strip().lower()
+
+
 def verificar_status_acesso(perfil: dict) -> dict:
-    plano = str(perfil.get("plano", "free_trial")).lower()
-    status_ass = str(perfil.get("status_assinatura", "trial")).lower()
+    plano = _normalizar_texto(perfil.get("plano", "free_trial"))
+    status_ass = _normalizar_texto(perfil.get("status_assinatura", "trial"))
+    vitalicio = plano in ("vitalicio", "pro_vitalicio", "lifetime") or status_ass in (
+        "vitalicio",
+        "pro_vitalicio",
+        "lifetime",
+    )
     validade_str = perfil.get("validade_acesso")
 
     dias_restantes = 0
@@ -262,7 +274,16 @@ def verificar_status_acesso(perfil: dict) -> dict:
             if dt_val is None:
                 dias_restantes = 999
 
+    # Acesso vitalicio: PRO permanente, sem data de fim e sem renovacao.
+    if vitalicio:
+        acesso_liberado = True
+        pode_exportar = True
+        dias_restantes = 9999
+        data_fim_fmt = "sem vencimento"
+
     perfil_atualizado = dict(perfil)
+    perfil_atualizado["vitalicio"] = vitalicio
+    perfil_atualizado["plano_exibicao"] = "Plano Vitalício" if vitalicio else None
     perfil_atualizado["acesso_liberado"] = acesso_liberado
     perfil_atualizado["pode_exportar"] = pode_exportar
     perfil_atualizado["dias_restantes"] = dias_restantes
