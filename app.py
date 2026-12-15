@@ -370,6 +370,66 @@ st.markdown("""
         height: 8px !important;
         width: 8px !important;
     }
+
+    /* ===== Remodelação Torozin: papel quente, tinta, caramelo e vermelho do lenço ===== */
+    :root{
+      --tz-ink:#20242B; --tz-muted:#667085; --tz-paper:#F7F3EC; --tz-card:#FFFFFF;
+      --tz-line:#E7DFD2; --tz-red:#B33A2B; --tz-red-dark:#932D21; --tz-tan:#C98A4B;
+      --tz-green:#1F7A4D; --tz-soft:#FBF8F2;
+    }
+    .stApp{background-color:var(--tz-paper)!important;background-image:none!important;color:var(--tz-ink)}
+    .block-container{max-width:1440px;padding-top:1.2rem;padding-bottom:3rem}
+    h1,h2,h3{font-family:Georgia,'Times New Roman',serif!important;letter-spacing:-.02em;color:var(--tz-ink)}
+    h1{font-size:2rem!important} h2{font-size:1.55rem!important} h3{font-size:1.2rem!important}
+    p,li,label,button,input,textarea,select{font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif}
+    div[data-testid="stVerticalBlockBorderWrapper"]{background:var(--tz-card)!important;border:1px solid var(--tz-line)!important;border-radius:18px!important;box-shadow:0 10px 30px rgba(74,55,32,.08)!important}
+    div[data-testid="stMetric"]{background:var(--tz-card);border:1px solid var(--tz-line);border-left:4px solid var(--tz-tan);border-radius:14px;box-shadow:none;padding:14px 16px}
+    div[data-testid="stMetricValue"]{font-family:Georgia,serif;color:var(--tz-ink)}
+    div[data-baseweb="tab-list"]{background:transparent;border:none;box-shadow:none;padding:0;gap:6px;border-bottom:1px solid var(--tz-line);border-radius:0}
+    button[data-baseweb="tab"]{background:transparent!important;color:var(--tz-muted)!important;border-radius:10px 10px 0 0!important;padding:11px 16px!important;font-weight:650!important}
+    button[data-baseweb="tab"]:hover{background:#EFE7DA!important;color:var(--tz-ink)!important}
+    button[data-baseweb="tab"][aria-selected="true"]{background:var(--tz-ink)!important;color:#FFF!important}
+    div.stButton>button,div.stFormSubmitButton>button,div.stDownloadButton>button{background:var(--tz-red);color:#FFF;border:1px solid var(--tz-red);border-radius:11px;font-weight:700;padding:11px 18px;box-shadow:none;min-height:44px}
+    div.stButton>button:hover,div.stFormSubmitButton>button:hover,div.stDownloadButton>button:hover{background:var(--tz-red-dark);border-color:var(--tz-red-dark);color:#FFF}
+    div.stButton>button[kind="secondary"]{background:#FFF;color:var(--tz-ink);border:1px solid var(--tz-line)}
+    .st-key-btn_tab_entrar button{background:#FFF!important;color:var(--tz-ink)!important;border:1px solid var(--tz-line)!important;box-shadow:none!important}
+    .st-key-btn_tab_cadastrar button{background:var(--tz-red)!important;color:#FFF!important;border:1px solid var(--tz-red)!important;box-shadow:none!important}
+    input,textarea,[data-baseweb="select"]>div{background:#FFF!important;border-color:#D8D0C2!important;border-radius:10px!important;color:var(--tz-ink)!important}
+    input:focus,textarea:focus{border-color:var(--tz-tan)!important;box-shadow:0 0 0 3px rgba(201,138,75,.18)!important}
+    div[data-testid="stExpander"]{background:var(--tz-soft);border:1px solid var(--tz-line);border-radius:14px}
+    div[data-testid="stAlert"]{border-radius:14px;border:1px solid var(--tz-line)}
+    div[data-testid="stDataFrame"]{border:1px solid var(--tz-line);border-radius:14px;overflow:hidden;background:#FFF}
+    .oferta-box{background:#FFF7ED;border:1px solid #EAC9A8;border-radius:16px}
+    .oferta-badge{background:var(--tz-red)}
+    .btn-acao-wpp{background:#1F9D55;border-radius:11px;min-height:44px}
+    .btn-acao-maps{border-color:#D8D0C2;color:var(--tz-ink)!important;border-radius:11px;min-height:44px}
+    .torozin-hero{padding:2.2rem 1rem 1rem 0}
+    .tz-eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:.72rem;font-weight:800;color:var(--tz-red)}
+    .tz-hero-title{font-family:Georgia,serif;font-size:clamp(2.1rem,4.6vw,3.7rem);line-height:1.04;margin:.7rem 0 1rem;color:var(--tz-ink)}
+    .tz-hero-sub{font-size:1.08rem;line-height:1.65;color:#4B5563;max-width:34rem}
+    .tz-proof{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:1.6rem 0}
+    .tz-proof div{background:#FFF;border:1px solid var(--tz-line);border-radius:14px;padding:14px}
+    .tz-proof b{display:block;font-family:Georgia,serif;font-size:1.25rem;color:var(--tz-ink)}
+    .tz-proof span{font-size:.82rem;color:var(--tz-muted);line-height:1.35}
+    .tz-steps{margin:1.2rem 0;padding:0;list-style:none}
+    .tz-steps li{display:flex;gap:12px;margin:14px 0;color:#374151;line-height:1.45}
+    .tz-num{flex:0 0 28px;width:28px;height:28px;border-radius:50%;background:var(--tz-ink);color:#FFF;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:.85rem}
+    .tz-example{background:#20242B;color:#F7F3EC;border-radius:16px;padding:18px;margin-top:1.4rem}
+    .tz-example small{color:#D6C7B2;text-transform:uppercase;letter-spacing:.1em;font-weight:700}
+    .tz-example p{margin:.45rem 0 0;line-height:1.55}
+    .tz-mascote{width:150px;max-width:42%;height:auto;mix-blend-mode:multiply}
+    @media(max-width:760px){
+      .block-container{padding:.7rem .8rem 2.5rem}
+      .torozin-hero{padding:.4rem 0 0}
+      .tz-hero-title{font-size:2.05rem}
+      .tz-proof{grid-template-columns:1fr 1fr 1fr;gap:7px}
+      .tz-proof div{padding:10px}.tz-proof b{font-size:1rem}.tz-proof span{font-size:.72rem}
+      .tz-example{display:none}
+      h1{font-size:1.55rem!important}
+      button[data-baseweb="tab"]{padding:10px 12px!important;font-size:.9rem!important;white-space:nowrap}
+      .acoes-grid{grid-template-columns:1fr}
+    }
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -569,30 +629,44 @@ if st.session_state["usuario"] is None:
         st.session_state["eh_pkce_code"] = False
         st.session_state["modo_auth"] = "redefinir_senha"
 
-    col_esq, col_centro, col_dir = st.columns([1.15, 1.3, 1.15])
+    col_valor, col_centro = st.columns([1.08, 0.92], gap="large")
+    mascote_b64 = carregar_imagem_base64("torozin_login.png")
+    with col_valor:
+        mascote_html = (
+            f'<img class="tz-mascote" src="data:image/png;base64,{mascote_b64}" alt="Torozin, mascote da plataforma">'
+            if mascote_b64 else ""
+        )
+        st.markdown(
+            f"""
+            <section class="torozin-hero">
+              {mascote_html}
+              <div class="tz-eyebrow">Prospecção local · Rio de Janeiro</div>
+              <div class="tz-hero-title">A próxima conversa da sua empresa pode estar na rua ao lado.</div>
+              <p class="tz-hero-sub">O Torozin organiza empresas do RJ por município, bairro, rua e segmento para você encontrar quem abordar, chamar no WhatsApp e não perder o retorno.</p>
+              <div class="tz-proof">
+                <div><b>+2,29 mi</b><span>empresas do RJ na base</span></div>
+                <div><b>7 dias</b><span>grátis, sem cartão</span></div>
+                <div><b>R$ 29,90</b><span>PRO promocional/mês</span></div>
+              </div>
+              <ol class="tz-steps">
+                <li><span class="tz-num">1</span><span><b>Escolha o território.</b> Bairro, rua, segmento e empresas recém-abertas.</span></li>
+                <li><span class="tz-num">2</span><span><b>Abra o lead certo.</b> Sócio, telefone, atividade, endereço e score explicável.</span></li>
+                <li><span class="tz-num">3</span><span><b>Converse e acompanhe.</b> WhatsApp com mensagem pronta, status e agenda de retornos.</span></li>
+              </ol>
+              <div class="tz-example"><small>Exemplo de busca</small><p>Restaurantes em Botafogo, somente com celular, abertos nos últimos 90 dias — direto para a lista de abordagem.</p></div>
+            </section>
+            """,
+            unsafe_allow_html=True,
+        )
     with col_centro:
-        mascote_b64 = carregar_imagem_base64("torozin_login.png")
-        if mascote_b64:
-            st.markdown(
-                f'<div class="torozin-mascote-topo"><img src="data:image/png;base64,{mascote_b64}" alt="Torozin"></div>',
-                unsafe_allow_html=True,
-            )
 
         with st.container(border=True):
             st.markdown(
                 """
                 <div style="text-align: center; padding-top: 8px; margin-bottom: 14px;">
-                    <h2 style="margin: 0; color: #0F172A; font-weight: 800; letter-spacing: -0.5px;">TOROZIN</h2>
-                    <p style="margin: 4px 0 0 0; color: #475569; font-size: 13.5px;">
-                        Encontre empresas do RJ por bairro e segmento e aborde direto no WhatsApp.
-                    </p>
-                    <p style="margin: 8px 0 0 0; color: #334155; font-size: 12.5px; line-height: 1.5;">
-                        🗺️ Mapa e filtros por município, bairro, rua e CNAE<br>
-                        📱 Contatos para abordagem e tarefas de retorno<br>
-                        📊 Exportação de listas no plano PRO
-                    </p>
-                    <p style="margin: 8px 0 0 0; color: #166534; font-size: 12.5px; font-weight: 700;">
-                        7 dias grátis, sem cartão de crédito · Depois, PRO por R$ 29,90/mês na promoção
+                    <h2 style="margin: 0; color: #20242B;">Torozin</h2>
+                    <p style="margin: 4px 0 0 0; color: #667085; font-size: 13.5px;">
+                        Entre ou comece seu teste de 7 dias, sem cartão.
                     </p>
                 </div>
                 """,
@@ -743,7 +817,7 @@ user_id_atual = usuario["id"]
 
 col_titulo, col_plano, col_sair = st.columns([4.2, 2.3, 1])
 with col_titulo:
-    st.title("🐾 TOROZIN — Leads Ativos RJ")
+    st.title("Torozin — Leads do RJ")
 with col_plano:
     if usuario["pode_exportar"]:
         if usuario.get("renovacao_automatica"):
@@ -1348,7 +1422,7 @@ m2.metric("Meus Leads Contatados", f"{len(df_contatos):,}".replace(",", "."))
 m3.metric("Meus Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
 m4.metric("Meus Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()) if not df_contatos.empty else 0:,}".replace(",", "."))
 
-with st.expander("🚀 Como começar (60 segundos)", expanded=False):
+with st.expander("Como começar em 60 segundos", expanded=False):
     st.write(
         "**1.** Escolha município, bairro e segmento (CNAE).  "
         "**2.** Selecione um lead na lista.  "
@@ -1360,11 +1434,11 @@ with st.expander("🚀 Como começar (60 segundos)", expanded=False):
 
 # --- NAVEGAÇÃO EM ABAS ---
 aba_operacao, aba_mapa, aba_whatsapp, aba_relatorios, aba_assinatura = st.tabs([
-    ":material/list_alt: Lista & Atendimento",
-    ":material/map: Mapa Geográfico",
-    ":material/chat: Mensagem WhatsApp",
-    ":material/analytics: Exportação & Tarefas",
-    ":material/credit_card: Meu Plano & Assinatura"
+    ":material/list_alt: Leads",
+    ":material/map: Mapa",
+    ":material/chat: Mensagem",
+    ":material/analytics: Carteira",
+    ":material/credit_card: Plano"
 ])
 
 # ==============================================================================
@@ -1630,7 +1704,7 @@ with aba_operacao:
                 st.session_state["cnpj_selecionado_tabela"] = df_previa.iloc[idx_sel]["CNPJ"]
 
     with col_atendimento:
-        st.subheader("Atendimento & Minhas Anotações")
+        st.subheader("Atendimento")
 
         if not df_previa.empty:
             opcoes_leads = [
@@ -1851,7 +1925,7 @@ with aba_operacao:
 # ABA 3: PARAMETRIZAÇÃO DA MENSAGEM PADRÃO DO WHATSAPP
 # ==============================================================================
 with aba_whatsapp:
-    st.subheader("Configuração de Mensagem Inicial no WhatsApp")
+    st.subheader("Mensagem de abordagem")
     st.caption("Defina o texto padrão que será preenchido automaticamente ao clicar no botão WhatsApp do atendimento.")
 
     with st.container(border=True):
@@ -1990,7 +2064,7 @@ with aba_relatorios:
                     )
 
     st.divider()
-    st.subheader("📅 Retornos de hoje e atrasados")
+    st.subheader("Retornos de hoje e atrasados")
     if df_contatos.empty:
         st.info("Nenhum retorno agendado ainda.")
     else:
@@ -2038,7 +2112,7 @@ with aba_relatorios:
 # ABA 5: MEU PLANO & ASSINATURA (CARTÃO, PIX, DCC E CANCELAMENTO)
 # ==============================================================================
 with aba_assinatura:
-    st.subheader("Gerenciamento da Assinatura — Torozin PRO")
+    st.subheader("Seu plano")
     renderizar_checkout_pro(usuario, user_id_atual, chave_prefixo="aba_plano")
 
 gc.collect()
