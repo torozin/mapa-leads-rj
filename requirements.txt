@@ -6,4 +6,4 @@ duckdb
 pyarrow
 openpyxl
 huggingface_hub
-supabase==2.9.1
+supabase>=2.15
