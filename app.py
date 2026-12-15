@@ -5,10 +5,14 @@ import gc
 import base64
 import urllib.request
 import urllib.parse
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 import duckdb
 import streamlit as st
 import streamlit.components.v1 as components
+try:
+    import extra_streamlit_components as stx
+except Exception:
+    stx = None
 import pandas as pd
 import folium
 from streamlit_folium import st_folium
@@ -451,13 +455,31 @@ if "usuario" not in st.session_state:
     st.session_state["usuario"] = None
 
 # Login persistente (cookie de 7 dias): restaura a sessao ao reabrir.
-if st.session_state.get("usuario") is None and not st.session_state.get("_cookie_tentado"):
-    st.session_state["_cookie_tentado"] = True
+# No Streamlit Community Cloud o proxy filtra os cookies do handshake, entao
+# st.context.cookies volta vazio: a leitura precisa ser feita no frontend,
+# via CookieManager, que devolve o valor ao Python num rerun automatico.
+# Por isso NAO marcamos "tentado" antes de o valor chegar; so evitamos
+# tentar o mesmo token duas vezes (token invalido/expirado).
+_cookie_manager = None
+if stx is not None:
+    try:
+        _cookie_manager = stx.CookieManager(key="torozin_cookies")
+    except Exception:
+        _cookie_manager = None
+
+if st.session_state.get("usuario") is None and not st.session_state.get("_cookie_ignorar"):
+    _tok = None
     try:
         _tok = st.context.cookies.get("torozin_sessao")
     except Exception:
         _tok = None
-    if _tok:
+    if not _tok and _cookie_manager is not None:
+        try:
+            _tok = _cookie_manager.get(cookie="torozin_sessao")
+        except Exception:
+            _tok = None
+    if _tok and st.session_state.get("_cookie_token_tentado") != _tok:
+        st.session_state["_cookie_token_tentado"] = _tok
         _ok, _res = restaurar_sessao(_tok)
         if _ok:
             st.session_state["usuario"] = _res
@@ -846,13 +868,28 @@ usuario = verificar_status_acesso(st.session_state["usuario"])
 st.session_state["usuario"] = usuario
 
 # Grava/atualiza o cookie de sessao (7 dias) quando ha token novo.
+# CookieManager grava no frontend (mesma origem do app); o components.html
+# antigo gravava num iframe e a leitura via st.context era filtrada no Cloud.
 _tok_atual = (st.session_state.get("usuario") or {}).get("_refresh_token")
 if _tok_atual and st.session_state.get("_cookie_gravado") != _tok_atual:
     st.session_state["_cookie_gravado"] = _tok_atual
-    components.html(
-        "<script>document.cookie='torozin_sessao=" + _tok_atual + "; max-age=604800; path=/; SameSite=Lax; Secure';</script>",
-        height=0,
-    )
+    st.session_state["_cookie_ignorar"] = False
+    if _cookie_manager is not None:
+        try:
+            _cookie_manager.set(
+                cookie="torozin_sessao",
+                val=_tok_atual,
+                expires_at=datetime.now() + timedelta(days=7),
+                secure=True,
+                same_site="lax",
+            )
+        except Exception:
+            pass
+    else:
+        components.html(
+            "<script>document.cookie='torozin_sessao=" + _tok_atual + "; max-age=604800; path=/; SameSite=Lax; Secure';</script>",
+            height=0,
+        )
 
 # Mantem a sessao viva: ping leve a cada 30s evita queda por inatividade
 # do websocket (celular bloqueado, troca de app, rede instavel).
@@ -897,9 +934,18 @@ with col_plano:
         st.error(f"🔒 **{usuario['nome']}** | Acesso Expirado")
 with col_sair:
     if st.button("Sair", icon=":material/logout:", use_container_width=True):
+        if _cookie_manager is not None:
+            try:
+                _cookie_manager.delete(cookie="torozin_sessao")
+            except Exception:
+                pass
         components.html("<script>document.cookie='torozin_sessao=; max-age=0; path=/; SameSite=Lax; Secure';</script>", height=0)
         st.session_state["usuario"] = None
-        st.session_state["_cookie_tentado"] = True
+        # Nao relogar sozinho nesta sessao se o frontend ainda devolver o
+        # cookie antigo antes de a exclusao fazer efeito.
+        st.session_state["_cookie_ignorar"] = True
+        st.session_state.pop("_cookie_gravado", None)
+        st.session_state.pop("_cookie_token_tentado", None)
         if "df_tarefas_cache" in st.session_state:
             del st.session_state["df_tarefas_cache"]
         for _chave_sessao in ("alertas_busca", "cnpjs_excluidos", "persistencia_user_id"):

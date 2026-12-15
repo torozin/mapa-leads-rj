@@ -7,3 +7,4 @@ pyarrow
 openpyxl
 huggingface_hub
 supabase>=2.15
+extra-streamlit-components==0.1.81
