@@ -503,7 +503,7 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
         "Plano Atual",
         "VITALÍCIO"
         if perfil_usuario.get("vitalicio")
-        else ("TOROZIN PRO" if perfil_usuario.get("pode_exportar") else "FREE TRIAL / EXPIRADO"),
+        else ("TOROZIN PRO" if perfil_usuario.get("pode_exportar") else "TESTE GRÁTIS" if perfil_usuario.get("acesso_liberado") else "TESTE EXPIRADO"),
     )
     c_info2.metric(
         "Vigência do Acesso até",
