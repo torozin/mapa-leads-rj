@@ -1350,7 +1350,7 @@ m4.metric("Meus Fechados / Clientes", f"{int((df_contatos['status'] == 'Fechado 
 
 with st.expander("🚀 Como começar (60 segundos)", expanded=False):
     st.write(
-        "**1.** Escolha município, bairro e segmento (CNAE nos Filtros Avançados).  "
+        "**1.** Escolha município, bairro e segmento (CNAE).  "
         "**2.** Selecione um lead na lista.  "
         "**3.** Chame no WhatsApp pelo painel de atendimento.  "
         "**4.** Registre o resultado e agende o retorno.\n\n"
@@ -1386,10 +1386,10 @@ with aba_mapa:
     """, params)
 
     st.caption(
-        f"Exibindo **{len(pontos_unicos):,}** locais georreferenciados distintos "
+        f"Exibindo **{f'{len(pontos_unicos):,}'.replace(',', '.')}** locais georreferenciados distintos "
         f"(limite de {LIMITE_PONTOS_MAPA} pontos, priorizando os locais com mais empresas) "
-        f"de **{int(total_filtrado):,}** empresas filtradas. "
-        "Clique em um marcador no mapa para filtrar os CNPJs daquele local na aba Lista & Atendimento.".replace(",", ".")
+        f"de **{f'{int(total_filtrado):,}'.replace(',', '.')}** empresas filtradas. "
+        "Clique em um marcador no mapa para filtrar os CNPJs daquele local na aba Lista & Atendimento."
     )
 
     if raio_km_valor is not None:
