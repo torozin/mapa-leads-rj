@@ -1,7 +1,10 @@
 import re
 from datetime import datetime, timezone
 import streamlit as st
-from supabase import create_client
+try:
+    from supabase import create_client
+except Exception:
+    create_client = None
 try:
     from supabase import Client
 except Exception:
