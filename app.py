@@ -430,6 +430,12 @@ st.markdown("""
       .acoes-grid{grid-template-columns:1fr}
     }
 
+
+    /* Ajustes finos pos-remodelacao */
+    header[data-testid="stHeader"],div[data-testid="stToolbar"],div[data-testid="stDecoration"],#MainMenu,footer{display:none!important}
+    .tz-mascote{margin-top:14px}
+    @media(max-width:760px){button[data-baseweb="tab"]{padding:9px 9px!important;font-size:.84rem!important}}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -704,11 +710,11 @@ if st.session_state["usuario"] is None:
             else:
                 c_btn1, c_btn2 = st.columns([1, 1.85])
                 with c_btn1:
-                    if st.button("Entrar", key="btn_tab_entrar", use_container_width=True):
+                    if st.button("● Entrar" if st.session_state["modo_auth"]=="entrar" else "Entrar", key="btn_tab_entrar", use_container_width=True):
                         st.session_state["modo_auth"] = "entrar"
                         st.rerun()
                 with c_btn2:
-                    if st.button("Crie sua conta grátis (7 dias)", key="btn_tab_cadastrar", use_container_width=True):
+                    if st.button("● Crie sua conta grátis (7 dias)" if st.session_state["modo_auth"]=="cadastrar" else "Crie sua conta grátis (7 dias)", key="btn_tab_cadastrar", use_container_width=True):
                         st.session_state["modo_auth"] = "cadastrar"
                         st.rerun()
 
@@ -1655,8 +1661,8 @@ with aba_operacao:
             key=f"tabela_leads_p{pagina_atual}",
             column_config={
                 "Empresa": st.column_config.TextColumn("Empresa", width=190),
-                "Score": st.column_config.TextColumn("Score", width=70),
-                "Status": st.column_config.TextColumn("Status", width=95),
+                "Score": st.column_config.TextColumn("Score", width=62),
+                "Status": st.column_config.TextColumn("Status", width=82),
                 "Contato": st.column_config.TextColumn("Contato", width=80),
                 "Retorno": st.column_config.TextColumn("Retorno", width=80),
                 "Obs.": st.column_config.TextColumn("Obs.", width=110),
