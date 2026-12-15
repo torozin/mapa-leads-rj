@@ -4,5 +4,6 @@ backgroundColor = "#F0F4F8"
 secondaryBackgroundColor = "#FFFFFF"
 textColor = "#1E293B"
 font = "sans serif"
-SUPABASE_URL = "https://pqakgghftzdyfbavkvzu.supabase.co"
-SUPABASE_KEY = sb_publishable_bCY_fd25Nul-O8vT_2y4CQ_dkjgs_bT
+
+[client]
+toolbarMode = "minimal"
