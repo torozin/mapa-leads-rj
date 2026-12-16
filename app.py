@@ -154,6 +154,22 @@ st.markdown("""
         border-color: #B91C1C !important;
     }
 
+    /* Limpar filtros: vermelho bandana, alto contraste com os demais botões */
+    .st-key-btn_limpar_filtros button {
+        background-color: #B33A2B !important;
+        color: #FFFFFF !important;
+        border: 2px solid #7F1D1D !important;
+        border-radius: 8px !important;
+        font-weight: 800 !important;
+        box-shadow: 0 2px 6px rgba(179, 58, 43, 0.35) !important;
+    }
+    .st-key-btn_limpar_filtros button:hover,
+    .st-key-btn_limpar_filtros button:focus-visible {
+        background-color: #8F2D22 !important;
+        border-color: #641E16 !important;
+        color: #FFFFFF !important;
+    }
+
     /* 4. Botão Promocional de Assinatura com Imagem/Selo "50% OFF" integrado */
     .st-key-aba_plano_gerar button,
     .st-key-bloqueio_gerar button {
@@ -1604,7 +1620,7 @@ with st.container(border=True):
         ["Todas"] + listar_opcoes_distintas("atividade_principal", cidade_selecionada, bairro_selecionado),
         key="f_atividade",
     )
-    st.button("Limpar filtros", on_click=limpar_filtros)
+    st.button("Limpar filtros", key="btn_limpar_filtros", on_click=limpar_filtros)
     with st.expander("Minha carteira e alertas", expanded=False):
         st.write("**Excluir quem já é cliente:** envie um CSV/TXT com os CNPJs da sua carteira e eles somem das suas buscas. A lista fica salva na sua conta.")
         _arquivo_carteira = st.file_uploader("Arquivo com CNPJs (um por linha ou coluna CNPJ)", type=["csv", "txt"], key="upload_carteira")
@@ -2099,7 +2115,18 @@ with aba_operacao:
     else:
         clausula_tabela = clausula_where
 
-    ITENS_POR_PAGINA = 25
+    # Celular abre enxuto e com menos linhas; computador mantém a visão atual.
+    # O usuário pode trocar nos seletores acima da tabela.
+    try:
+        _ua = str(st.context.headers.get("User-Agent", "")).lower()
+    except Exception:
+        _ua = ""
+    _eh_celular = any(x in _ua for x in ("android", "iphone", "ipad", "mobile"))
+    st.session_state.setdefault("linhas_por_pagina", 10 if _eh_celular else 25)
+    st.session_state.setdefault("visao_colunas_leads", "Enxuta (celular)" if _eh_celular else "Completa")
+    if st.session_state["linhas_por_pagina"] not in (5, 10, 15, 25):
+        st.session_state["linhas_por_pagina"] = 25
+    ITENS_POR_PAGINA = int(st.session_state["linhas_por_pagina"])
     total_tabela = query_scalar(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {clausula_tabela}", params)
     total_paginas = max(1, (int(total_tabela) + ITENS_POR_PAGINA - 1) // ITENS_POR_PAGINA)
 
@@ -2172,6 +2199,18 @@ with aba_operacao:
 
     with col_tabela:
         st.subheader(f"Leads ({total_tabela:,})".replace(",", "."))
+        _col_linhas, _col_visao = st.columns(2)
+        with _col_linhas:
+            st.selectbox(
+                "Linhas por página", options=[5, 10, 15, 25],
+                key="linhas_por_pagina",
+                on_change=lambda: st.session_state.__setitem__("pagina_leads", 1),
+            )
+        with _col_visao:
+            st.selectbox(
+                "Colunas da tabela", options=["Completa", "Enxuta (celular)"],
+                key="visao_colunas_leads",
+            )
         inicio_item = offset_atual + 1 if total_tabela > 0 else 0
         fim_item = min(offset_atual + len(df_previa), int(total_tabela))
         st.caption(
@@ -2179,6 +2218,7 @@ with aba_operacao:
             f"(Página **{pagina_atual:,}** de **{total_paginas:,}**). Selecione uma linha para atender.".replace(",", ".")
         )
         
+        df_exibicao = df_previa
         if df_previa.empty:
             st.warning("Nenhum lead encontrado com os filtros atuais. Amplie o bairro/segmento ou limpe os filtros.")
         else:
@@ -2189,17 +2229,22 @@ with aba_operacao:
                 "Natureza Jurídica", "Capital Social", "CNPJ",
             ]
             df_previa = df_previa[[c for c in ordem_colunas if c in df_previa.columns]]
+            if st.session_state.get("visao_colunas_leads") == "Enxuta (celular)":
+                _colunas_enxutas = ["Empresa", "Prioridade", "Status", "Telefone", "Bairro", "Dist."]
+                df_exibicao = df_previa[[c for c in _colunas_enxutas if c in df_previa.columns]]
+            else:
+                df_exibicao = df_previa
 
         altura_tabela_dinamica = min(960, max(180, (len(df_previa) + 1) * 35 + 12))
 
         evento_tabela = st.dataframe(
-            df_previa,
+            df_exibicao,
             use_container_width=True,
             height=altura_tabela_dinamica,
             hide_index=True,
             on_select="rerun",
             selection_mode="single-row",
-            key=f"tabela_leads_p{pagina_atual}",
+            key=f"tabela_leads_p{pagina_atual}_{ITENS_POR_PAGINA}_{st.session_state.get('visao_colunas_leads', 'Completa')}",
             column_config={
                 "Empresa": st.column_config.TextColumn("Empresa", width=190),
                 "Prioridade": st.column_config.TextColumn("Prioridade", width=86),
