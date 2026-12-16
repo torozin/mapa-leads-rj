@@ -289,7 +289,7 @@ st.markdown("""
         align-items: center;
         justify-content: center;
         gap: 8px;
-        background-color: #25D366;
+        background-color: #0F766E;
         color: #FFFFFF !important;
         text-decoration: none !important;
         padding: 10px 14px;
@@ -300,7 +300,7 @@ st.markdown("""
         transition: background-color 0.15s;
     }
     .btn-acao-wpp:hover {
-        background-color: #1EBE5D;
+        background-color: #115E59;
         color: #FFFFFF !important;
     }
     .btn-acao-wpp-disabled {
@@ -413,7 +413,7 @@ st.markdown("""
     div[data-testid="stDataFrame"]{border:1px solid var(--tz-line);border-radius:14px;overflow:hidden;background:#FFF}
     .oferta-box{background:#FFF7ED;border:1px solid #EAC9A8;border-radius:16px}
     .oferta-badge{background:var(--tz-red)}
-    .btn-acao-wpp{background:#1F9D55;border-radius:11px;min-height:44px}
+    .btn-acao-wpp{background:#0F766E;border-radius:11px;min-height:44px}
     .btn-acao-maps{border-color:#D8D0C2;color:var(--tz-ink)!important;border-radius:11px;min-height:44px}
     .torozin-hero{padding:2.2rem 1rem 1rem 0}
     .tz-eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:.72rem;font-weight:800;color:var(--tz-red)}
@@ -1457,17 +1457,53 @@ def listar_opcoes_distintas(coluna, cidade, bairro):
     return df_op['val'].tolist()
 
 
+CHAVES_FILTRO_FILA = [
+    "f_municipio", "f_bairro", "f_status", "f_abertura", "f_rua", "f_busca",
+    "f_celular", "f_socio", "f_prioridade_a", "f_raio", "f_ordem", "f_grupo", "f_porte",
+    "f_natureza", "f_idade", "f_capital", "f_atividade", "termo_segmento",
+]
+
+
 def limpar_filtros():
-    for chave in [
-        "f_municipio", "f_bairro", "f_status", "f_abertura", "f_rua", "f_busca",
-        "f_celular", "f_socio", "f_prioridade_a", "f_raio", "f_ordem", "f_grupo", "f_porte",
-        "f_natureza", "f_idade", "f_capital", "f_atividade",
-    ]:
+    for chave in CHAVES_FILTRO_FILA:
         st.session_state.pop(chave, None)
-    st.session_state.pop("termo_segmento", None)
+    st.session_state.pop("fila_retorno_snapshot", None)
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
     st.session_state["cnpj_selecionado_tabela"] = None
+
+
+def atender_lead_da_fila(cnpj_lead: str):
+    # Guarda o contexto da fila antes de filtrar para o lead, para o
+    # "Voltar para fila" restaurar os demais leads. Se ja houver um
+    # retrato guardado, ele e o contexto original e nao deve ser
+    # sobrescrito pelo filtro ja estreitado neste lead.
+    if "fila_retorno_snapshot" not in st.session_state:
+        st.session_state["fila_retorno_snapshot"] = {
+            chave: st.session_state[chave]
+            for chave in CHAVES_FILTRO_FILA
+            if chave in st.session_state
+        }
+    st.session_state["f_busca"] = cnpj_lead
+    st.session_state["ponto_clicado"] = None
+    st.session_state["pagina_leads"] = 1
+    st.session_state["cnpj_selecionado_tabela"] = cnpj_lead
+
+
+def voltar_para_fila():
+    # Restaura apenas os filtros da fila. As tarefas salvas nao sao
+    # tocadas: o resultado registrado continua no kanban da carteira e
+    # o lead ja atendido nao volta para a fila do dia.
+    snapshot = st.session_state.pop("fila_retorno_snapshot", None)
+    if snapshot is None:
+        return
+    for chave in CHAVES_FILTRO_FILA:
+        st.session_state.pop(chave, None)
+    st.session_state.update(snapshot)
+    st.session_state["pagina_leads"] = 1
+    st.session_state["ponto_clicado"] = None
+    st.session_state["cnpj_selecionado_tabela"] = None
+    st.session_state.pop("ultimo_cnpj_sincronizado", None)
 
 
 # --- MODELOS RAPIDOS DE BUSCA (ativacao) ---
@@ -2217,6 +2253,13 @@ with aba_operacao:
     with col_atendimento:
         st.subheader("Atendimento")
 
+        if "fila_retorno_snapshot" in st.session_state:
+            st.button(
+                "Voltar para fila", key="voltar_fila_atendimento",
+                on_click=voltar_para_fila, use_container_width=True,
+            )
+            st.caption("Volta para os demais leads da fila. O resultado salvo continua no kanban da carteira.")
+
         if not df_previa.empty:
             opcoes_leads = [
                 f"{row['CNPJ']} | {row['Empresa']} ({row['Telefone']})"
@@ -2290,7 +2333,7 @@ with aba_operacao:
                 )
 
                 botao_wpp_html = (
-                    f'<a href="{link_wpp}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>WhatsApp</span></a>'
+                    f'<a href="{link_wpp}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>Chamar no WhatsApp</span></a>'
                     if link_wpp else
                     f'<div class="btn-acao-wpp-disabled">{SVG_WHATSAPP}<span>Sem WhatsApp</span></div>'
                 )
@@ -2514,11 +2557,13 @@ with aba_relatorios:
     except Exception:
         df_fila = pd.DataFrame()
 
-    def _atender_lead_da_fila(cnpj_lead: str):
-        st.session_state["f_busca"] = cnpj_lead
-        st.session_state["ponto_clicado"] = None
-        st.session_state["pagina_leads"] = 1
-        st.session_state["cnpj_selecionado_tabela"] = cnpj_lead
+    if "fila_retorno_snapshot" in st.session_state:
+        st.info("Você está atendendo um lead da fila, por isso a lista está filtrada nele.")
+        st.button(
+            "Voltar para fila", key="voltar_fila_carteira",
+            on_click=voltar_para_fila, use_container_width=True,
+        )
+        st.caption("Restaura os filtros da fila para ver os demais leads. O resultado salvo continua no kanban abaixo.")
 
     if df_fila.empty:
         st.info("Nenhum lead de Prioridade A pendente neste filtro. Ajuste bairro ou segmento para montar a fila de hoje.")
@@ -2536,15 +2581,15 @@ with aba_relatorios:
                     _lead_fila["Sócio"], _lead_fila["Bairro"], _lead_fila["Município"],
                 )
                 if _link_wpp_fila:
-                    _col_wpp.link_button("WhatsApp", _link_wpp_fila, use_container_width=True)
+                    _col_wpp.markdown(f'<a href="{_link_wpp_fila}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>Chamar no WhatsApp</span></a>', unsafe_allow_html=True)
                 else:
                     _col_wpp.caption("Sem WhatsApp")
                 _col_atender.button(
                     "Atender", key=f"atender_fila_{_lead_fila['CNPJ']}",
-                    on_click=_atender_lead_da_fila, args=(_lead_fila["CNPJ"],),
+                    on_click=atender_lead_da_fila, args=(_lead_fila["CNPJ"],),
                     use_container_width=True,
                 )
-        st.caption("Ao tocar em Atender, a busca filtra para esse lead e ele abre no atendimento da aba Leads.")
+        st.caption("Ao tocar em Atender, a busca filtra para esse lead e ele abre no atendimento da aba Leads. Use Voltar para fila para rever os demais leads, sem perder o resultado salvo no kanban.")
 
     st.divider()
 
