@@ -170,6 +170,56 @@ st.markdown("""
         color: #FFFFFF !important;
     }
 
+    /* Flags/filtros: área de toque ampla e sem sobreposição no celular */
+    div[data-testid="stCheckbox"] {
+        position: relative !important;
+        z-index: 5 !important;
+        width: 100% !important;
+    }
+    div[data-testid="stCheckbox"] > label {
+        display: flex !important;
+        align-items: center !important;
+        gap: 10px !important;
+        width: 100% !important;
+        min-height: 48px !important;
+        padding: 10px 12px !important;
+        margin: 2px 0 !important;
+        border: 1px solid #CBD5E1 !important;
+        border-radius: 10px !important;
+        background: #FFFFFF !important;
+        cursor: pointer !important;
+        pointer-events: auto !important;
+        touch-action: manipulation !important;
+        -webkit-tap-highlight-color: transparent !important;
+        box-sizing: border-box !important;
+    }
+    div[data-testid="stCheckbox"] > label > span:first-child {
+        flex: 0 0 24px !important;
+        width: 24px !important;
+        height: 24px !important;
+    }
+    div[data-testid="stCheckbox"] > label p {
+        font-size: 15px !important;
+        line-height: 1.25 !important;
+        white-space: normal !important;
+        overflow-wrap: anywhere !important;
+    }
+    div[data-testid="stSelectbox"] > div > div {
+        min-height: 48px !important;
+    }
+    @media (max-width: 768px) {
+        /* Linha das flags empilha: cada flag ocupa a largura toda */
+        div[data-testid="stHorizontalBlock"]:has(div[data-testid="stCheckbox"]) {
+            flex-wrap: wrap !important;
+            gap: 8px !important;
+        }
+        div[data-testid="stHorizontalBlock"]:has(div[data-testid="stCheckbox"]) > div[data-testid="stColumn"] {
+            flex: 1 1 100% !important;
+            min-width: 100% !important;
+            width: 100% !important;
+        }
+    }
+
     /* 4. Botão Promocional de Assinatura com Imagem/Selo "50% OFF" integrado */
     .st-key-aba_plano_gerar button,
     .st-key-bloqueio_gerar button {
@@ -1598,12 +1648,15 @@ with st.container(border=True):
             placeholder="Digite nome, sócio ou número de CNPJ...", key="f_busca"
         ).strip()
 
-    col_chk1, col_chk2, col_raio, col_ord = st.columns([1.5, 1.6, 1.4, 1.5])
+    col_chk1, col_chk2, col_chk3 = st.columns(3)
     with col_chk1:
         somente_celular = st.checkbox("Somente Celular / WhatsApp", value=False, key="f_celular")
     with col_chk2:
         somente_com_socio = st.checkbox("Somente com Sócio Identificado", value=False, key="f_socio")
+    with col_chk3:
         somente_prioridade_a = st.checkbox("Somente Prioridade A", value=False, key="f_prioridade_a")
+
+    col_raio, col_ord = st.columns(2)
     with col_raio:
         raio_km_label = st.selectbox(
             "Perto de Mim (Raio)", options=["Desativado", "0.5 km (500m)", "1 km", "2 km", "5 km", "10 km"], key="f_raio"
