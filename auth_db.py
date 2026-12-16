@@ -76,13 +76,22 @@ def cadastrar_usuario(
     cpf_cnpj: str = "",
     whatsapp: str = "",
     senha: str = "",
+    aceite_termo_versao: str = "",
+    aceite_termo_em: str = "",
 ) -> tuple[bool, str]:
     """Cadastro curto: só e-mail e senha são obrigatórios.
 
     Nome, CPF/CNPJ e WhatsApp são opcionais nesta etapa e podem ser
     completados depois, antes da assinatura. Quando CPF/CNPJ é informado,
-    ele é validado e continua único entre as contas.
+    ele é validado e continua único entre as contas. O aceite do Termo
+    (versão e data/hora da confirmação de leitura) é obrigatório e fica
+    registrado nos metadados do usuário no Supabase Auth.
     """
+    if not str(aceite_termo_versao or "").strip():
+        return False, (
+            "Para concluir o cadastro, confirme que leu e concorda com o "
+            "Termo de Aceite."
+        )
     supabase = get_supabase()
     email_limpo = str(email or "").strip().lower()
     nome_limpo = str(nome or "").strip() or _nome_a_partir_do_email(email_limpo)
@@ -131,7 +140,14 @@ def cadastrar_usuario(
                 "email": email_limpo,
                 "password": senha,
                 "options": {
-                    "email_redirect_to": "https://mapa-leads-rj-torozin.streamlit.app/"
+                    "email_redirect_to": "https://mapa-leads-rj-torozin.streamlit.app/",
+                    "data": {
+                        "aceite_termo_versao": str(aceite_termo_versao).strip(),
+                        "aceite_termo_em": (
+                            str(aceite_termo_em or "").strip()
+                            or datetime.now(timezone.utc).isoformat()
+                        ),
+                    },
                 },
             }
         )

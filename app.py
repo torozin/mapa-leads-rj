@@ -5,7 +5,7 @@ import gc
 import base64
 import urllib.request
 import urllib.parse
-from datetime import datetime, date, timedelta
+from datetime import datetime, date, timedelta, timezone
 import duckdb
 import streamlit as st
 import streamlit.components.v1 as components
@@ -692,6 +692,125 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
 
 
 # ==============================================================================
+# TERMO DE ACEITE (v2): popup obrigatório antes de concluir o cadastro
+# ==============================================================================
+TERMO_ACEITE_VERSAO = "v2"
+TERMO_ACEITE_SECOES = (
+    (
+        "1. Aceite eletrônico",
+        "Ao confirmar a leitura neste popup e concluir o cadastro, o usuário manifesta "
+        "concordância livre, expressa e informada com este Termo, com as Condições Gerais "
+        "e com a Política de Privacidade, nos termos da Lei nº 13.709/2018, Lei Geral de "
+        "Proteção de Dados Pessoais, LGPD, da Lei nº 12.965/2014, Marco Civil da Internet, "
+        "e do Código de Defesa do Consumidor, Lei nº 8.078/1990, quando aplicável.",
+    ),
+    (
+        "2. Tratamento de dados pessoais",
+        "O usuário autoriza o tratamento de dados cadastrais, dados de uso, registros de "
+        "acesso e dados de pagamento para execução do contrato, cumprimento de obrigação "
+        "legal, exercício regular de direitos, segurança da plataforma e legítimo "
+        "interesse, conforme bases legais do art. 7º da LGPD.",
+    ),
+    (
+        "3. Finalidades",
+        "Criação e gestão da conta, teste gratuito, autenticação, suporte, prevenção a "
+        "fraude, cobrança de plano pago, comunicações operacionais e melhoria do serviço.",
+    ),
+    (
+        "4. Direitos do titular",
+        "Nos termos do art. 18 da LGPD, o usuário pode solicitar confirmação, acesso, "
+        "correção, anonimização, portabilidade, eliminação e informação sobre "
+        "compartilhamento, pelo e-mail contato@torozin.com.br.",
+    ),
+    (
+        "5. Uso dos dados de empresas",
+        "O usuário se compromete a utilizar informações de empresas com finalidade "
+        "empresarial legítima, respeitar pedidos de não contato, não praticar spam e "
+        "observar a LGPD, o Marco Civil da Internet e demais normas aplicáveis.",
+    ),
+    (
+        "6. Registro do aceite",
+        "O aceite será registrado com data, hora, e-mail da conta, versão dos documentos "
+        "e, quando disponível, endereço IP, para prova da manifestação de vontade.",
+    ),
+    (
+        "7. Revogação e cancelamento",
+        "O usuário pode cancelar a assinatura no botão da aba Plano e solicitar exclusão "
+        "da conta, ressalvadas hipóteses legais de retenção previstas no art. 16 da LGPD "
+        "e no Marco Civil da Internet.",
+    ),
+    (
+        "8. Disposições gerais",
+        "Se alguma cláusula for considerada inválida, as demais permanecem válidas. "
+        "Este Termo é regido pelas leis brasileiras.",
+    ),
+)
+
+
+def _concluir_cadastro_pendente():
+    """Só é chamado após a confirmação de leitura no popup do termo."""
+    pendente = st.session_state.pop("cadastro_pendente", None)
+    if not pendente:
+        return
+    ok, msg = cadastrar_usuario(
+        pendente.get("nome", ""),
+        pendente.get("email", ""),
+        pendente.get("cpf_cnpj", ""),
+        pendente.get("whatsapp", ""),
+        pendente.get("senha", ""),
+        aceite_termo_versao=TERMO_ACEITE_VERSAO,
+        aceite_termo_em=datetime.now(timezone.utc).isoformat(),
+    )
+    st.session_state["cadastro_resultado"] = (ok, msg)
+
+
+# Popup nativo do Streamlit; sem ele, o mesmo conteúdo é exibido na página.
+_decorador_dialogo = (
+    st.dialog("Termo de Aceite do Torozin", width="large")
+    if hasattr(st, "dialog")
+    else (lambda funcao: funcao)
+)
+
+
+@_decorador_dialogo
+def _popup_termo_aceite():
+    st.caption(f"Versão {TERMO_ACEITE_VERSAO} · contato@torozin.com.br")
+    st.markdown(
+        "**Antes de concluir seu cadastro, leia o Termo de Aceite abaixo.** "
+        "O cadastro só é concluído depois da sua confirmação de leitura."
+    )
+    with st.container(height=380, border=True):
+        for titulo, texto in TERMO_ACEITE_SECOES:
+            st.markdown(f"#### {titulo}")
+            st.write(texto)
+    st.markdown(
+        "Documentos completos: "
+        "[Condições Gerais](https://torozin.com.br/condicoes-gerais.pdf) · "
+        "[Política de Privacidade](https://torozin.com.br/privacidade/)"
+    )
+    # Chave nova a cada abertura: a confirmação nunca vem marcada de antes.
+    abertura = st.session_state.get("termo_abertura", 0)
+    confirmou_leitura = st.checkbox(
+        "Confirmo que li e concordo com o Termo de Aceite, as Condições Gerais "
+        "e a Política de Privacidade. *",
+        key=f"confirmou_leitura_termo_{abertura}",
+    )
+    col_voltar, col_confirmar = st.columns([1, 1.8])
+    if col_voltar.button("Voltar", key="btn_termo_voltar", use_container_width=True):
+        st.session_state.pop("cadastro_pendente", None)
+        st.rerun()
+    if col_confirmar.button(
+        "Confirmar leitura e concluir cadastro",
+        key="btn_termo_confirmar",
+        type="primary",
+        disabled=not confirmou_leitura,
+        use_container_width=True,
+    ):
+        _concluir_cadastro_pendente()
+        st.rerun()
+
+
+# ==============================================================================
 # 1. TELA DE AUTENTICAÇÃO (LOGIN, CADASTRO 7 DIAS GRÁTIS & RECUPERAÇÃO DE SENHA)
 # ==============================================================================
 if st.session_state["usuario"] is None:
@@ -785,6 +904,7 @@ if st.session_state["usuario"] is None:
                 c_btn1, c_btn2 = st.columns([1, 1.85])
                 with c_btn1:
                     if st.button("● Entrar" if st.session_state["modo_auth"]=="entrar" else "Entrar", key="btn_tab_entrar", use_container_width=True):
+                        st.session_state.pop("cadastro_pendente", None)
                         st.session_state["modo_auth"] = "entrar"
                         st.rerun()
                 with c_btn2:
@@ -843,6 +963,13 @@ if st.session_state["usuario"] is None:
                         """,
                         unsafe_allow_html=True,
                     )
+                    resultado_cadastro = st.session_state.pop("cadastro_resultado", None)
+                    if resultado_cadastro:
+                        ok_cadastro, msg_cadastro = resultado_cadastro
+                        if ok_cadastro:
+                            st.success(msg_cadastro)
+                        else:
+                            st.error(msg_cadastro)
                     with st.form("form_cadastro"):
                         email_cad = st.text_input("Seu melhor E-mail *", placeholder="seuemail@empresa.com.br")
                         senha_cad = st.text_input("Crie uma Senha (mín. 6 caracteres) *", type="password")
@@ -851,19 +978,35 @@ if st.session_state["usuario"] is None:
                             nome_cad = st.text_input("Nome Completo ou Razão Social (opcional)")
                             doc_cad = st.text_input("CPF ou CNPJ (opcional)", placeholder="Somente números ou formatado", help="Se informar agora, validamos e garantimos que não haja outra conta com o mesmo documento.")
                             whats_cad = st.text_input("WhatsApp com DDD (opcional)", placeholder="(21) 99999-9999", help="Usado apenas para suporte e avisos da sua conta. Sem spam.")
-                        aceite_cad = st.checkbox("Li e concordo com o resumo de termos e privacidade abaixo. *")
+                        st.caption(
+                            "Ao clicar em cadastrar, o Termo de Aceite será apresentado "
+                            "e você precisará confirmar que leu para concluir."
+                        )
 
                         if st.form_submit_button("Começar meus 7 Dias Grátis", use_container_width=True):
+                            st.session_state.pop("cadastro_pendente", None)
                             if not (email_cad and senha_cad):
                                 st.warning("Informe seu e-mail e crie uma senha para começar.")
-                            elif not aceite_cad:
-                                st.warning("Para começar o teste, confirme o aceite dos termos e privacidade.")
+                            elif not re.match(r"^[^@\s]+@[^@\s]+\.[^@\s]+$", email_cad.strip()):
+                                st.warning("Informe um endereço de e-mail válido.")
+                            elif len(senha_cad) < 6:
+                                st.warning("A senha deve ter no mínimo 6 caracteres.")
                             else:
-                                ok, msg = cadastrar_usuario(nome_cad, email_cad, doc_cad, whats_cad, senha_cad)
-                                if ok:
-                                    st.success(msg)
-                                else:
-                                    st.error(msg)
+                                # Não cadastra ainda: guarda o pendente e abre o
+                                # popup do termo. A conclusão acontece só após
+                                # a confirmação de leitura.
+                                st.session_state["cadastro_pendente"] = {
+                                    "nome": nome_cad,
+                                    "email": email_cad,
+                                    "cpf_cnpj": doc_cad,
+                                    "whatsapp": whats_cad,
+                                    "senha": senha_cad,
+                                }
+                                st.session_state["termo_abertura"] = (
+                                    st.session_state.get("termo_abertura", 0) + 1
+                                )
+                    if st.session_state.get("cadastro_pendente"):
+                        _popup_termo_aceite()
 
             with st.expander("Termos e privacidade (resumo)"):
                 st.write(
@@ -872,6 +1015,10 @@ if st.session_state["usuario"] is None:
                     "prestar suporte e processar a assinatura, sem venda dos seus dados pessoais. "
                     "O teste dura 7 dias, sem cartão; depois, o PRO promocional custa R$ 29,90/mês e pode ser cancelado "
                     "mantendo o acesso até o fim do período já pago. Dúvidas: suporte pelo WhatsApp abaixo."
+                )
+                st.markdown(
+                    "[Condições Gerais](https://torozin.com.br/condicoes-gerais.pdf) · "
+                    "[Política de Privacidade](https://torozin.com.br/privacidade/)"
                 )
             st.markdown(
                 f"""
