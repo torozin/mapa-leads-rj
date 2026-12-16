@@ -170,7 +170,38 @@ st.markdown("""
         color: #FFFFFF !important;
     }
 
-    /* Flags/filtros: área de toque ampla e sem sobreposição no celular */
+    /* Flags como botoes toggle grandes: toque confiavel no celular real */
+    .st-key-btn_flag_celular button,
+    .st-key-btn_flag_socio button,
+    .st-key-btn_flag_prioridade_a button {
+        width: 100% !important;
+        min-height: 56px !important;
+        padding: 12px 14px !important;
+        border-radius: 10px !important;
+        font-size: 15px !important;
+        font-weight: 800 !important;
+        line-height: 1.25 !important;
+        white-space: normal !important;
+        touch-action: manipulation !important;
+        -webkit-tap-highlight-color: transparent !important;
+    }
+    .st-key-btn_flag_celular button[kind="secondary"],
+    .st-key-btn_flag_socio button[kind="secondary"],
+    .st-key-btn_flag_prioridade_a button[kind="secondary"] {
+        background-color: #FFFFFF !important;
+        color: #20242B !important;
+        border: 2px solid #CBD5E1 !important;
+    }
+    .st-key-btn_flag_celular button[kind="primary"],
+    .st-key-btn_flag_socio button[kind="primary"],
+    .st-key-btn_flag_prioridade_a button[kind="primary"] {
+        background-color: #0F766E !important;
+        color: #FFFFFF !important;
+        border: 2px solid #115E59 !important;
+        box-shadow: 0 2px 8px rgba(15, 118, 110, 0.35) !important;
+    }
+
+    /* Checkbox restantes: área de toque ampla e sem sobreposição no celular */
     div[data-testid="stCheckbox"] {
         position: relative !important;
         z-index: 5 !important;
@@ -1573,6 +1604,15 @@ def limpar_filtros():
     st.session_state["cnpj_selecionado_tabela"] = None
 
 
+def alternar_flag_filtro(chave):
+    # Botao toggle no lugar do checkbox: no celular real o toque na
+    # caixinha nao marcava. O estado continua nas mesmas chaves
+    # f_celular, f_socio e f_prioridade_a, entao modelos rapidos,
+    # limpar filtros e voltar para fila seguem funcionando igual.
+    st.session_state[chave] = not bool(st.session_state.get(chave, False))
+    st.session_state["pagina_leads"] = 1
+
+
 def atender_lead_da_fila(cnpj_lead: str):
     # Guarda o contexto da fila antes de filtrar para o lead, para o
     # "Voltar para fila" restaurar os demais leads. Se ja houver um
@@ -1683,12 +1723,25 @@ with st.container(border=True):
         ).strip()
 
     col_chk1, col_chk2, col_chk3 = st.columns(3)
-    with col_chk1:
-        somente_celular = st.checkbox("Somente Celular / WhatsApp", value=False, key="f_celular")
-    with col_chk2:
-        somente_com_socio = st.checkbox("Somente com Sócio Identificado", value=False, key="f_socio")
-    with col_chk3:
-        somente_prioridade_a = st.checkbox("Somente Prioridade A", value=False, key="f_prioridade_a")
+    _flags_filtro = [
+        (col_chk1, "f_celular", "btn_flag_celular", "Somente Celular / WhatsApp"),
+        (col_chk2, "f_socio", "btn_flag_socio", "Somente com Sócio Identificado"),
+        (col_chk3, "f_prioridade_a", "btn_flag_prioridade_a", "Somente Prioridade A"),
+    ]
+    for _col_flag, _chave_flag, _chave_botao, _rotulo_flag in _flags_filtro:
+        _ativa = bool(st.session_state.get(_chave_flag, False))
+        with _col_flag:
+            st.button(
+                f"{'✓' if _ativa else '○'} {_rotulo_flag}",
+                key=_chave_botao,
+                type="primary" if _ativa else "secondary",
+                use_container_width=True,
+                on_click=alternar_flag_filtro,
+                args=(_chave_flag,),
+            )
+    somente_celular = bool(st.session_state.get("f_celular", False))
+    somente_com_socio = bool(st.session_state.get("f_socio", False))
+    somente_prioridade_a = bool(st.session_state.get("f_prioridade_a", False))
 
     col_raio, col_ord = st.columns(2)
     with col_raio:
