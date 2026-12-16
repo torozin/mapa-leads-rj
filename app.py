@@ -1604,6 +1604,10 @@ CHAVES_FILTRO_FILA = [
 def limpar_filtros():
     for chave in CHAVES_FILTRO_FILA:
         st.session_state.pop(chave, None)
+    # Recem-abertas volta explicitamente para o padrao: so remover a
+    # chave nem sempre redesenha o selectbox, e o filtro de 90 dias
+    # seguia ativo zerando os modelos rapidos de segmento.
+    st.session_state["f_abertura"] = "Todas as Datas"
     st.session_state.pop("fila_retorno_snapshot", None)
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
@@ -1658,32 +1662,63 @@ def voltar_para_fila():
 
 
 # --- MODELOS RAPIDOS DE BUSCA (ativacao) ---
-# Termos sem acento e com alternativas: a descricao do CNAE na base vem
-# sem acentuacao e nem sempre usa a palavra do modelo (oficina, por
-# exemplo, aparece como manutencao e reparacao de veiculos). A busca usa
-# strip_accents dos dois lados e OR entre os termos separados por |.
+# Termos tirados da descricao oficial do CNAE na tabela da Receita, que
+# e o que a coluna atividade_principal guarda. A palavra do modelo nem
+# sempre aparece nela: oficina vira "manutencao e reparacao mecanica de
+# veiculos", autopecas vira "pecas e acessorios para veiculos", pet shop
+# vira "animais de estimacao" e clinica vira "atividade medica" ou
+# "atividade odontologica". A busca usa strip_accents dos dois lados e
+# OR entre os termos separados por |.
 MODELOS_BUSCA = {
-    "Restaurantes e bares": "restaurante|lanchonete|bares",
-    "Clínicas e saúde": "clinica|odontolog|atividade medica|servicos de saude",
+    "Restaurantes e bares": "restaurante|lanchonete|servir bebidas|bares",
+    "Clínicas e saúde": (
+        "clinica|odontolog|atividade medica|atendimento hospitalar|"
+        "atencao a saude|area de saude|complementacao diagnostica|"
+        "diagnostico por imagem|fisioterapia|psicologia e psicanalise|"
+        "nutricao|fonoaudiologia|terapia ocupacional|enfermagem|"
+        "praticas integrativas"
+    ),
     "Beleza e estética": "cabeleireir|beleza|estetica|manicure",
-    "Material de construção": "material de construcao|materiais de construcao|ferragens",
-    "Oficinas e autopeças": "oficina|autopecas|reparacao de veiculos|manutencao de veiculos|mecanica de veiculos",
-    "Pet shops e veterinárias": "veterinari|animais domesticos|pet shop",
+    "Material de construção": (
+        "materiais de construcao|material de construcao|ferragens|"
+        "materiais hidraulicos|material eletrico|tintas e materiais|"
+        "madeira e artefatos"
+    ),
+    "Oficinas e autopeças": (
+        "manutencao e reparacao|reparacao mecanica|lanternagem|"
+        "borracharia|alinhamento e balanceamento|pecas e acessorios|"
+        "autopecas|oficina"
+    ),
+    "Pet shops e veterinárias": "veterinari|animais de estimacao|animais vivos|pet shop",
 }
+
+
+def aplicar_modelo_busca(termo=None, abertura="Todas as Datas"):
+    # Modelo rapido comeca do zero nos filtros restritivos, mantendo so
+    # o municipio. Sem isso, um recem-abertas de 90 dias, um CNAE exato,
+    # um bairro ou uma Prioridade A de uma busca anterior continuavam
+    # valendo junto com o segmento e zeravam os modelos menores
+    # (clinicas, material, oficinas e pet retornavam 0 leads).
+    for _chave in CHAVES_FILTRO_FILA:
+        if _chave != "f_municipio":
+            st.session_state.pop(_chave, None)
+    st.session_state["f_abertura"] = abertura
+    if termo:
+        st.session_state["termo_segmento"] = termo
+    st.session_state["f_celular"] = True
+    st.session_state["pagina_leads"] = 1
+    st.session_state["ponto_clicado"] = None
+    st.session_state["mapa_bounds_filtro"] = None
+    st.rerun()
+
+
 st.caption("Comece por um modelo rápido (depois ajuste bairro e filtros):")
 _cols_modelos = st.columns(len(MODELOS_BUSCA) + 1)
 for _i, (_nome_modelo, _termo_modelo) in enumerate(MODELOS_BUSCA.items()):
     if _cols_modelos[_i].button(_nome_modelo, key=f"modelo_{_i}", use_container_width=True):
-        st.session_state["termo_segmento"] = _termo_modelo
-        st.session_state["f_celular"] = True
-        st.session_state["pagina_leads"] = 1
-        st.rerun()
+        aplicar_modelo_busca(termo=_termo_modelo)
 if _cols_modelos[-1].button("Recém-abertas (90 dias)", key="modelo_recentes", use_container_width=True):
-    st.session_state.pop("termo_segmento", None)
-    st.session_state["f_abertura"] = "Últimos 90 dias"
-    st.session_state["f_celular"] = True
-    st.session_state["pagina_leads"] = 1
-    st.rerun()
+    aplicar_modelo_busca(abertura="Últimos 90 dias")
 if st.session_state.get("termo_segmento"):
     _c_termo, _c_limpar_termo = st.columns([4, 1])
     _c_termo.info(f"Modelo rápido ativo: {st.session_state['termo_segmento'].replace('|', ', ')}.")
