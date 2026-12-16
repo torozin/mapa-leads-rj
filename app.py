@@ -1727,21 +1727,58 @@ EXPR_ATIVIDADE_NORM = (
 )
 
 
+def _dividir_termos_modelo(texto):
+    # Separa os termos do modelo por |, virgula ou ponto e virgula e
+    # normaliza cada um. Aceitar virgula importa: se o termo gravado na
+    # sessao vier separado por virgulas (como o banner exibe), o split
+    # so por | gerava UM termo gigante com todas as palavras juntas,
+    # que nao casa com nenhuma atividade e zerava o modelo.
+    partes = re.split(r"[|,;]", str(texto or ""))
+    termos = [_norm_busca(p) for p in partes]
+    return [t for t in termos if t]
+
+
 def condicao_segmento(termos, usar_tokens_reserva=False):
     # Recebe termos JA normalizados por _norm_busca e devolve
     # (fragmento SQL, parametros) com OR entre eles sobre a coluna
-    # normalizada. Com usar_tokens_reserva, troca cada termo pela sua
-    # primeira palavra (a mais distintiva: ferragens, lanternagem,
-    # veterinari, animais, odontolog...), para a segunda tentativa
-    # quando a frase completa nao casa com nada na base.
+    # normalizada. Cada termo casa de dois jeitos (OR entre eles):
+    # pela frase completa OU por todos os tokens significativos do
+    # termo presentes na atividade, em qualquer ordem. Isso cobre
+    # descricoes oficiais cuja ordem das palavras difere do termo
+    # (ex.: "materiais hidraulicos" casa com "comercio varejista de
+    # materiais hidraulicos", e "pecas e acessorios" casa mesmo se a
+    # base trouxer palavras no meio). Com usar_tokens_reserva, troca
+    # cada termo pela sua palavra mais longa (a mais distintiva:
+    # ferragens, lanternagem, veterinari, odontolog, construcao...),
+    # para a segunda tentativa quando a frase nao casa com nada.
     if usar_tokens_reserva:
-        termos = [t.split(" ")[0] for t in termos if t.split(" ")]
-        termos = [t for t in dict.fromkeys(termos) if len(t) >= 4]
+        reservas = []
+        for t in termos:
+            palavras = [p for p in t.split(" ") if len(p) >= 4]
+            if palavras:
+                reservas.append(max(palavras, key=len))
+        termos = [t for t in dict.fromkeys(reservas) if t]
+        if not termos:
+            return None, []
+        fragmento = "(" + " OR ".join([f"{EXPR_ATIVIDADE_NORM} ILIKE ?"] * len(termos)) + ")"
+        return fragmento, [f"%{t}%" for t in termos]
     termos = [t for t in termos if t]
     if not termos:
         return None, []
-    fragmento = "(" + " OR ".join([f"{EXPR_ATIVIDADE_NORM} ILIKE ?"] * len(termos)) + ")"
-    return fragmento, [f"%{t}%" for t in termos]
+    grupos = []
+    parametros = []
+    for t in termos:
+        tokens = [p for p in t.split(" ") if len(p) >= 3]
+        if len(tokens) <= 1:
+            grupos.append(f"{EXPR_ATIVIDADE_NORM} ILIKE ?")
+            parametros.append(f"%{t}%")
+        else:
+            por_tokens = " AND ".join([f"{EXPR_ATIVIDADE_NORM} ILIKE ?"] * len(tokens))
+            grupos.append(f"({EXPR_ATIVIDADE_NORM} ILIKE ? OR ({por_tokens}))")
+            parametros.append(f"%{t}%")
+            parametros.extend([f"%{p}%" for p in tokens])
+    fragmento = "(" + " OR ".join(grupos) + ")"
+    return fragmento, parametros
 
 
 def aplicar_modelo_busca(termo=None, abertura="Todas as Datas"):
@@ -1909,8 +1946,8 @@ with st.container(border=True):
             if _alerta["bairro"] != "Todos":
                 _cond_alerta.append("bairro = ?"); _params_alerta.append(_alerta["bairro"])
             if _alerta.get("termo"):
-                _termos_alerta = [_norm_busca(t) for t in str(_alerta["termo"]).split("|")]
-                _frag_alerta, _pars_alerta = condicao_segmento([t for t in _termos_alerta if t])
+                _termos_alerta = _dividir_termos_modelo(_alerta["termo"])
+                _frag_alerta, _pars_alerta = condicao_segmento(_termos_alerta)
                 if _frag_alerta:
                     _cond_alerta.append(_frag_alerta)
                     _params_alerta.extend(_pars_alerta)
@@ -2036,15 +2073,16 @@ if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
 condicoes = ["cidade = ?"]
 params = [cidade_selecionada]
 _idx_cond_segmento = None
+_n_pars_segmento = 0
 _termos_modelo = []
 if st.session_state.get("termo_segmento"):
-    _termos_modelo = [_norm_busca(t) for t in str(st.session_state["termo_segmento"]).split("|")]
-    _termos_modelo = [t for t in _termos_modelo if t]
+    _termos_modelo = _dividir_termos_modelo(st.session_state["termo_segmento"])
     _frag_segmento, _pars_segmento = condicao_segmento(_termos_modelo)
     if _frag_segmento:
         condicoes.append(_frag_segmento)
         params.extend(_pars_segmento)
         _idx_cond_segmento = len(condicoes) - 1
+        _n_pars_segmento = len(_pars_segmento)
 
 if bairro_selecionado != "Todos" and raio_km_valor is None:
     condicoes.append("bairro = ?")
@@ -2083,8 +2121,10 @@ if filtro_abertura != "Todas as Datas":
     limite_dt_sql = mapa_dias_abertura[filtro_abertura]
     condicoes.append(f"TRY_STRPTIME(CAST(data_abertura AS VARCHAR), '%d/%m/%Y') >= {limite_dt_sql}")
 
+_idx_cond_celular = None
 if somente_celular:
     condicoes.append("REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%99999-9999%' AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%999999999%'")
+    _idx_cond_celular = len(condicoes) - 1
 
 if somente_com_socio:
     condicoes.append("socio_administrador IS NOT NULL AND TRIM(socio_administrador) != '' AND LOWER(socio_administrador) NOT LIKE '%não%'")
@@ -2223,27 +2263,33 @@ elif ordenacao_escolhida == "Endereço / Rua (A-Z)":
 else:
     clausula_order = "score_pts DESC, nome_exibicao"
 
-# Segunda tentativa do modelo rapido: se a busca pela frase completa do
-# segmento voltar zero com todos os demais filtros, troca a condicao do
-# segmento pelos tokens reserva (primeira palavra de cada termo) e so
-# adota a troca se ela trouxer resultado. Os parametros do segmento sao
-# os primeiros depois do municipio, na mesma ordem em que a condicao
-# foi montada, entao a troca e localizada neles.
+# Segunda tentativa do modelo rapido: se a busca pelo segmento voltar
+# zero com todos os demais filtros, troca a condicao do segmento pelos
+# tokens reserva (palavra mais longa de cada termo) e so adota a troca
+# se ela trouxer resultado. Os parametros do segmento sao os primeiros
+# depois do municipio, na mesma ordem em que a condicao foi montada
+# (_n_pars_segmento), entao a troca e localizada neles.
+# Terceira tentativa: se mesmo assim voltar zero e o filtro "Somente
+# Celular" estiver ligado (o modelo rapido liga esse filtro sozinho),
+# tenta sem ele e, se trouxer resultado, adota e desliga o filtro,
+# avisando o usuario. Assim o modelo nunca mostra 0 quando o segmento
+# existe na base so por causa de um filtro combinado.
 st.session_state["modelo_busca_ampliada"] = False
+st.session_state["modelo_sem_celular"] = False
 if _idx_cond_segmento is not None and _termos_modelo:
-    _frag_reserva, _pars_reserva = condicao_segmento(_termos_modelo, usar_tokens_reserva=True)
-    if _frag_reserva:
-        try:
-            _total_frase = query_scalar(
-                f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {' AND '.join(condicoes)}", params
-            )
-        except Exception:
-            _total_frase = None
-        if _total_frase == 0:
+    try:
+        _total_base = query_scalar(
+            f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {' AND '.join(condicoes)}", params
+        )
+    except Exception:
+        _total_base = None
+    if _total_base == 0:
+        _frag_reserva, _pars_reserva = condicao_segmento(_termos_modelo, usar_tokens_reserva=True)
+        if _frag_reserva:
             _cond_reserva = list(condicoes)
             _cond_reserva[_idx_cond_segmento] = _frag_reserva
             _pars_novos = (
-                params[:1] + _pars_reserva + params[1 + len(_termos_modelo):]
+                params[:1] + _pars_reserva + params[1 + _n_pars_segmento:]
             )
             try:
                 _total_reserva = query_scalar(
@@ -2255,7 +2301,20 @@ if _idx_cond_segmento is not None and _termos_modelo:
             if _total_reserva and int(_total_reserva) > 0:
                 condicoes = _cond_reserva
                 params = _pars_novos
+                _total_base = int(_total_reserva)
                 st.session_state["modelo_busca_ampliada"] = True
+    if _total_base == 0 and _idx_cond_celular is not None:
+        _cond_sem_cel = [c for i, c in enumerate(condicoes) if i != _idx_cond_celular]
+        try:
+            _total_sem_cel = query_scalar(
+                f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {' AND '.join(_cond_sem_cel)}", params
+            )
+        except Exception:
+            _total_sem_cel = 0
+        if _total_sem_cel and int(_total_sem_cel) > 0:
+            condicoes = _cond_sem_cel
+            st.session_state["f_celular"] = False
+            st.session_state["modelo_sem_celular"] = True
 
 clausula_where = " AND ".join(condicoes)
 filtro_geo_rj = "latitude BETWEEN -23.5 AND -20.7 AND longitude BETWEEN -45.0 AND -40.9"
@@ -2267,6 +2326,8 @@ total_filtrado = query_scalar(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {
 m1, m2, m3, m4 = st.columns(4)
 if st.session_state.get("modelo_busca_ampliada"):
     st.info("A busca pela frase completa do modelo não encontrou empresas nesta base, então ampliei automaticamente para as palavras principais do segmento.")
+if st.session_state.get("modelo_sem_celular"):
+    st.info("Neste segmento, nenhuma empresa com celular válido apareceu junto dos demais filtros, então desliguei o filtro Somente Celular para mostrar as empresas encontradas.")
 m1.metric("Empresas Filtradas", f"{total_filtrado:,}".replace(",", "."))
 m2.metric("Meus Leads Contatados", f"{len(df_contatos):,}".replace(",", "."))
 m3.metric("Meus Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
