@@ -207,16 +207,50 @@ st.markdown("""
     div[data-testid="stSelectbox"] > div > div {
         min-height: 48px !important;
     }
+    /* Sem corte lateral: nenhuma coluna pode forcar largura maior que a tela */
+    html, body, .stApp {
+        max-width: 100vw !important;
+        overflow-x: clip !important;
+    }
+    .block-container {
+        width: 100% !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+    div[data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important;
+        max-width: 100% !important;
+    }
+    div[data-testid="stColumn"] {
+        min-width: 0 !important;
+        max-width: 100% !important;
+        box-sizing: border-box !important;
+    }
+    /* Toque na flag: filhos nao interceptam, o rotulo inteiro alterna */
+    div[data-testid="stCheckbox"] > label > * {
+        pointer-events: none !important;
+    }
     @media (max-width: 768px) {
-        /* Linha das flags empilha: cada flag ocupa a largura toda */
-        div[data-testid="stHorizontalBlock"]:has(div[data-testid="stCheckbox"]) {
-            flex-wrap: wrap !important;
-            gap: 8px !important;
+        .block-container {
+            padding-left: 0.6rem !important;
+            padding-right: 0.6rem !important;
         }
-        div[data-testid="stHorizontalBlock"]:has(div[data-testid="stCheckbox"]) > div[data-testid="stColumn"] {
+        /* Todas as colunas empilham no celular, inclusive as 3 flags */
+        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
             flex: 1 1 100% !important;
             min-width: 100% !important;
             width: 100% !important;
+        }
+        div[data-testid="stCheckbox"] > label {
+            min-height: 56px !important;
+            font-size: 16px !important;
+        }
+        div[data-testid="stMetric"] {
+            padding: 10px 12px !important;
+        }
+        div[data-testid="stMetricValue"] {
+            font-size: 1.35rem !important;
+            overflow-wrap: anywhere !important;
         }
     }
 
