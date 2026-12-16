@@ -1658,13 +1658,17 @@ def voltar_para_fila():
 
 
 # --- MODELOS RAPIDOS DE BUSCA (ativacao) ---
+# Termos sem acento e com alternativas: a descricao do CNAE na base vem
+# sem acentuacao e nem sempre usa a palavra do modelo (oficina, por
+# exemplo, aparece como manutencao e reparacao de veiculos). A busca usa
+# strip_accents dos dois lados e OR entre os termos separados por |.
 MODELOS_BUSCA = {
-    "Restaurantes e bares": "restaurante",
-    "Clínicas e saúde": "clínic",
-    "Beleza e estética": "cabeleireiro",
-    "Material de construção": "material de construção",
-    "Oficinas e autopeças": "oficina",
-    "Pet shops e veterinárias": "veterinár",
+    "Restaurantes e bares": "restaurante|lanchonete|bares",
+    "Clínicas e saúde": "clinica|odontolog|atividade medica|servicos de saude",
+    "Beleza e estética": "cabeleireir|beleza|estetica|manicure",
+    "Material de construção": "material de construcao|materiais de construcao|ferragens",
+    "Oficinas e autopeças": "oficina|autopecas|reparacao de veiculos|manutencao de veiculos|mecanica de veiculos",
+    "Pet shops e veterinárias": "veterinari|animais domesticos|pet shop",
 }
 st.caption("Comece por um modelo rápido (depois ajuste bairro e filtros):")
 _cols_modelos = st.columns(len(MODELOS_BUSCA) + 1)
@@ -1682,7 +1686,7 @@ if _cols_modelos[-1].button("Recém-abertas (90 dias)", key="modelo_recentes", u
     st.rerun()
 if st.session_state.get("termo_segmento"):
     _c_termo, _c_limpar_termo = st.columns([4, 1])
-    _c_termo.info(f"Modelo rápido ativo: segmento contendo “{st.session_state['termo_segmento']}”.")
+    _c_termo.info(f"Modelo rápido ativo: {st.session_state['termo_segmento'].replace('|', ', ')}.")
     if _c_limpar_termo.button("Remover modelo", key="remover_modelo"):
         st.session_state.pop("termo_segmento", None)
         st.rerun()
@@ -1819,7 +1823,11 @@ with st.container(border=True):
             if _alerta["bairro"] != "Todos":
                 _cond_alerta.append("bairro = ?"); _params_alerta.append(_alerta["bairro"])
             if _alerta.get("termo"):
-                _cond_alerta.append("atividade_principal ILIKE ?"); _params_alerta.append(f"%{_alerta['termo']}%")
+                _termos_alerta = [t.strip() for t in str(_alerta["termo"]).split("|") if t.strip()]
+                _cond_alerta.append("(" + " OR ".join(
+                    ["strip_accents(atividade_principal) ILIKE strip_accents(?)"] * len(_termos_alerta)
+                ) + ")")
+                _params_alerta.extend(f"%{t}%" for t in _termos_alerta)
             elif _alerta.get("atividade") not in (None, "Todas"):
                 _cond_alerta.append("atividade_principal = ?"); _params_alerta.append(_alerta["atividade"])
             try:
@@ -1942,8 +1950,11 @@ if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
 condicoes = ["cidade = ?"]
 params = [cidade_selecionada]
 if st.session_state.get("termo_segmento"):
-    condicoes.append("atividade_principal ILIKE ?")
-    params.append(f"%{st.session_state['termo_segmento']}%")
+    _termos_modelo = [t.strip() for t in str(st.session_state["termo_segmento"]).split("|") if t.strip()]
+    condicoes.append("(" + " OR ".join(
+        ["strip_accents(atividade_principal) ILIKE strip_accents(?)"] * len(_termos_modelo)
+    ) + ")")
+    params.extend(f"%{t}%" for t in _termos_modelo)
 
 if bairro_selecionado != "Todos" and raio_km_valor is None:
     condicoes.append("bairro = ?")
@@ -2182,7 +2193,7 @@ with aba_mapa:
         f"(limite de {LIMITE_PONTOS_MAPA} pontos, priorizando os locais com mais empresas) "
         f"de **{f'{int(total_filtrado):,}'.replace(',', '.')}** empresas filtradas. "
         "Clique em um marcador para filtrar os CNPJs daquele local na aba Leads. "
-        "Clique em um agrupamento para descer o nível e filtrar pela área visível do mapa."
+        "Use o zoom para aproximar e clique em um marcador: a lista de Leads passa a mostrar só as empresas daquele local."
     )
 
     if raio_km_valor is not None:
@@ -2198,14 +2209,9 @@ with aba_mapa:
     # clicado vira o centro com zoom aproximado e, sem ponto, vale o ultimo
     # viewport (centro e zoom) guardado na sessao.
     _ponto_ativo_mapa = st.session_state.get("ponto_clicado")
-    _viewport_mapa = st.session_state.get("mapa_viewport")
     if _ponto_ativo_mapa:
         lat_centro, lon_centro = _ponto_ativo_mapa
         zoom_inicial = max(zoom_inicial, 16)
-        if _viewport_mapa:
-            zoom_inicial = max(zoom_inicial, int(_viewport_mapa[2]))
-    elif _viewport_mapa:
-        lat_centro, lon_centro, zoom_inicial = _viewport_mapa
 
     # Tiles do OpenStreetMap: não exigem chave de API (os tiles gratuitos da
     # CARTO/CartoDB passaram a exibir "API KEY REQUIRED" sem chave).
@@ -2225,7 +2231,11 @@ with aba_mapa:
             fill_opacity=0.08
         ).add_to(mapa)
 
-    cluster_mapa = MarkerCluster(name="Leads").add_to(mapa)
+    # Sem agrupamento e sem retorno de centro/zoom/bounds: retornar o
+    # viewport fazia o Streamlit recarregar a cada movimento do mapa e o
+    # nivel voltava ao inicial. Com marcadores individuais, o clique vira
+    # filtro de ponto e a tabela (renderizada depois do mapa neste mesmo
+    # rerun) ja nasce filtrada, sem rerun extra e sem loop.
     for _, row in pontos_unicos.iterrows():
         qtd = int(row['qtd_empresas'])
         raio = 7 if qtd == 1 else (9 if qtd <= 5 else (11 if qtd <= 20 else 14))
@@ -2233,7 +2243,7 @@ with aba_mapa:
         texto_tooltip = (
             f"1 empresa: {row['exemplo_empresa']} (Clique para filtrar)"
             if qtd == 1 else
-            f"{qtd} empresas neste ponto (Ex: {row['exemplo_empresa']}) — Clique para filtrar"
+            f"{qtd} empresas neste ponto (Ex: {row['exemplo_empresa']})"
         )
         folium.CircleMarker(
             location=[row['lat_grp'], row['lon_grp']],
@@ -2244,71 +2254,36 @@ with aba_mapa:
             fill_color=cor,
             fill_opacity=0.85,
             tooltip=texto_tooltip
-        ).add_to(cluster_mapa)
+        ).add_to(mapa)
 
     retorno_mapa = st_folium(
         mapa,
         use_container_width=True,
         height=520,
         key="mapa_leads_folium",
-        returned_objects=["last_object_clicked", "center", "zoom", "bounds"]
+        returned_objects=["last_object_clicked"]
     )
-
-    if retorno_mapa:
-        # Guarda centro, zoom e bounds sem disparar rerun extra: o mapa
-        # recriado no proximo rerun nasce no nivel em que o usuario esta,
-        # em vez de voltar ao centro e zoom iniciais.
-        _centro_ret = retorno_mapa.get("center") or {}
-        _zoom_ret = retorno_mapa.get("zoom")
-        if _centro_ret.get("lat") is not None and _zoom_ret is not None:
-            st.session_state["mapa_viewport"] = (
-                float(_centro_ret["lat"]), float(_centro_ret["lng"]), int(_zoom_ret)
-            )
-        _bounds_ret = retorno_mapa.get("bounds") or {}
-        _sw = _bounds_ret.get("_southWest") or {}
-        _ne = _bounds_ret.get("_northEast") or {}
-        if _sw.get("lat") is not None and _ne.get("lat") is not None:
-            _bounds_atuais = (
-                float(_sw["lat"]), float(_sw["lng"]),
-                float(_ne["lat"]), float(_ne["lng"]),
-            )
-            st.session_state["mapa_bounds"] = _bounds_atuais
-            # Com o filtro de area ativo, ele acompanha a area visivel:
-            # ao terminar a descida do agrupamento, os bounds menores
-            # substituem os de antes do zoom e a lista respeita a area.
-            if st.session_state.get("mapa_bounds_filtro"):
-                st.session_state["mapa_bounds_filtro"] = _bounds_atuais
 
     if retorno_mapa and retorno_mapa.get("last_object_clicked"):
         clicado = retorno_mapa["last_object_clicked"]
         lat_clique, lon_clique = float(clicado["lat"]), float(clicado["lng"])
-        # Marcador de verdade tem a coordenada exata de um ponto da base.
-        # Clique em agrupamento devolve o centroide do grupo, que nao e um
-        # local: nesse caso nao filtra por ponto fantasma, ativa o filtro
-        # pela area visivel e mantem o nivel descido pelo viewport acima.
-        _ponto_exato = None
         if not pontos_unicos.empty:
             _dist_lat = (pontos_unicos['lat_grp'] - lat_clique).abs()
             _dist_lon = (pontos_unicos['lon_grp'] - lon_clique).abs()
             _idx_perto = (_dist_lat + _dist_lon).idxmin()
-            if _dist_lat.loc[_idx_perto] < 0.0001 and _dist_lon.loc[_idx_perto] < 0.0001:
+            if _dist_lat.loc[_idx_perto] < 0.001 and _dist_lon.loc[_idx_perto] < 0.001:
                 _ponto_exato = (
                     round(float(pontos_unicos.loc[_idx_perto, 'lat_grp']), 5),
                     round(float(pontos_unicos.loc[_idx_perto, 'lon_grp']), 5),
                 )
-        if _ponto_exato is not None:
-            if st.session_state["ponto_clicado"] != _ponto_exato:
-                st.session_state["ponto_clicado"] = _ponto_exato
-                st.session_state["mapa_bounds_filtro"] = None
-                st.session_state["cnpj_selecionado_tabela"] = None
-                st.session_state["pagina_leads"] = 1
-                st.rerun()
-        elif st.session_state.get("mapa_bounds"):
-            if not st.session_state.get("mapa_bounds_filtro"):
-                st.session_state["mapa_bounds_filtro"] = st.session_state["mapa_bounds"]
-                st.session_state["ponto_clicado"] = None
-                st.session_state["cnpj_selecionado_tabela"] = None
-                st.session_state["pagina_leads"] = 1
+                if st.session_state["ponto_clicado"] != _ponto_exato:
+                    # Mapa como filtro: atualiza o ponto e a tabela abaixo
+                    # ja reflete neste rerun. Sem st.rerun() para nao
+                    # recarregar o mapa nem perder o nivel.
+                    st.session_state["ponto_clicado"] = _ponto_exato
+                    st.session_state["mapa_bounds_filtro"] = None
+                    st.session_state["cnpj_selecionado_tabela"] = None
+                    st.session_state["pagina_leads"] = 1
 
 # ==============================================================================
 # ABA 1: LISTA DE LEADS (PAGINADA EM 25 LINHAS) & ATENDIMENTO LADO A LADO
@@ -2422,8 +2397,6 @@ with aba_operacao:
             df_previa.insert(7, "Dist.", df_previa["distancia_km"].apply(lambda d: f"{d:.2f} km".replace(".", ",") if pd.notna(d) else "-"))
 
         df_previa.drop(columns=["score_pts", "distancia_km"], inplace=True)
-        col_cnpj = df_previa.pop("CNPJ")
-        df_previa.insert(len(df_previa.columns) - 2, "CNPJ", col_cnpj)
 
     col_tabela, col_atendimento = st.columns([1.45, 1])
 
@@ -2453,14 +2426,15 @@ with aba_operacao:
             st.warning("Nenhum lead encontrado com os filtros atuais. Amplie o bairro/segmento ou limpe os filtros.")
         else:
             ordem_colunas = [
-                "Empresa", "Prioridade", "Status", "Telefone", "Bairro", "Município",
-                "Atividade Principal", "Sócio-Administrador", "Contato", "Retorno",
-                "Obs.", "Dist.", "Endereço Completo", "Abertura", "Porte / Regime",
-                "Natureza Jurídica", "Capital Social", "CNPJ",
+                "Empresa", "CNPJ", "Telefone", "Endereço Completo", "Bairro",
+                "Município", "Atividade Principal", "Sócio-Administrador",
+                "Abertura", "Porte / Regime", "Natureza Jurídica",
+                "Capital Social", "Dist.", "Prioridade", "Status",
+                "Contato", "Retorno", "Obs.",
             ]
             df_previa = df_previa[[c for c in ordem_colunas if c in df_previa.columns]]
             if st.session_state.get("visao_colunas_leads") == "Enxuta (celular)":
-                _colunas_enxutas = ["Empresa", "Prioridade", "Status", "Telefone", "Bairro", "Dist."]
+                _colunas_enxutas = ["Empresa", "CNPJ", "Telefone", "Endereço Completo", "Bairro", "Município", "Prioridade", "Status", "Dist."]
                 df_exibicao = df_previa[[c for c in _colunas_enxutas if c in df_previa.columns]]
             else:
                 df_exibicao = df_previa
