@@ -617,6 +617,12 @@ if st.session_state.get("usuario") is None and not st.session_state.get("_cookie
             st.session_state["usuario"] = _res
 if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
+# Viewport e area do mapa persistem na sessao: sem isso, o rerun apos o
+# clique recriava o mapa no centro e zoom iniciais e o nivel descido no
+# cluster se perdia, junto com o filtro da area clicada.
+for _chave_mapa in ("mapa_viewport", "mapa_bounds", "mapa_bounds_filtro"):
+    if _chave_mapa not in st.session_state:
+        st.session_state[_chave_mapa] = None
 if "cnpj_selecionado_tabela" not in st.session_state:
     st.session_state["cnpj_selecionado_tabela"] = None
 if "pagina_leads" not in st.session_state:
@@ -1601,6 +1607,9 @@ def limpar_filtros():
     st.session_state.pop("fila_retorno_snapshot", None)
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
+    st.session_state["mapa_viewport"] = None
+    st.session_state["mapa_bounds"] = None
+    st.session_state["mapa_bounds_filtro"] = None
     st.session_state["cnpj_selecionado_tabela"] = None
 
 
@@ -1626,6 +1635,7 @@ def atender_lead_da_fila(cnpj_lead: str):
         }
     st.session_state["f_busca"] = cnpj_lead
     st.session_state["ponto_clicado"] = None
+    st.session_state["mapa_bounds_filtro"] = None
     st.session_state["pagina_leads"] = 1
     st.session_state["cnpj_selecionado_tabela"] = cnpj_lead
 
@@ -1642,6 +1652,7 @@ def voltar_para_fila():
     st.session_state.update(snapshot)
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
+    st.session_state["mapa_bounds_filtro"] = None
     st.session_state["cnpj_selecionado_tabela"] = None
     st.session_state.pop("ultimo_cnpj_sincronizado", None)
 
@@ -1916,10 +1927,14 @@ chave_filtro_atual = (
     natureza_selecionada, idade_selecionada, capital_selecionado,
     atividade_selecionada, filtro_contato, busca_logradouro, busca_texto,
     filtro_abertura, somente_celular, somente_com_socio, raio_km_label,
-    ordenacao_escolhida, filtro_grupo_economico
+    ordenacao_escolhida, filtro_grupo_economico, somente_prioridade_a,
+    st.session_state.get("termo_segmento")
 )
 if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
     st.session_state["ponto_clicado"] = None
+    st.session_state["mapa_viewport"] = None
+    st.session_state["mapa_bounds"] = None
+    st.session_state["mapa_bounds_filtro"] = None
     st.session_state["cnpj_selecionado_tabela"] = None
     st.session_state["pagina_leads"] = 1
     st.session_state["ultimo_filtro"] = chave_filtro_atual
@@ -2166,7 +2181,8 @@ with aba_mapa:
         f"Exibindo **{f'{len(pontos_unicos):,}'.replace(',', '.')}** locais georreferenciados distintos "
         f"(limite de {LIMITE_PONTOS_MAPA} pontos, priorizando os locais com mais empresas) "
         f"de **{f'{int(total_filtrado):,}'.replace(',', '.')}** empresas filtradas. "
-        "Clique em um marcador no mapa para filtrar os CNPJs daquele local na aba Lista & Atendimento."
+        "Clique em um marcador para filtrar os CNPJs daquele local na aba Leads. "
+        "Clique em um agrupamento para descer o nível e filtrar pela área visível do mapa."
     )
 
     if raio_km_valor is not None:
@@ -2177,6 +2193,19 @@ with aba_mapa:
         zoom_inicial = 15 if busca_logradouro else (14 if bairro_selecionado != "Todos" else 11)
     else:
         lat_centro, lon_centro, zoom_inicial = -22.9068, -43.1729, 10
+
+    # Nivel descido no clique nao pode voltar ao inicial no rerun: o ponto
+    # clicado vira o centro com zoom aproximado e, sem ponto, vale o ultimo
+    # viewport (centro e zoom) guardado na sessao.
+    _ponto_ativo_mapa = st.session_state.get("ponto_clicado")
+    _viewport_mapa = st.session_state.get("mapa_viewport")
+    if _ponto_ativo_mapa:
+        lat_centro, lon_centro = _ponto_ativo_mapa
+        zoom_inicial = max(zoom_inicial, 16)
+        if _viewport_mapa:
+            zoom_inicial = max(zoom_inicial, int(_viewport_mapa[2]))
+    elif _viewport_mapa:
+        lat_centro, lon_centro, zoom_inicial = _viewport_mapa
 
     # Tiles do OpenStreetMap: não exigem chave de API (os tiles gratuitos da
     # CARTO/CartoDB passaram a exibir "API KEY REQUIRED" sem chave).
@@ -2221,37 +2250,98 @@ with aba_mapa:
         mapa,
         use_container_width=True,
         height=520,
-        returned_objects=["last_object_clicked"]
+        key="mapa_leads_folium",
+        returned_objects=["last_object_clicked", "center", "zoom", "bounds"]
     )
+
+    if retorno_mapa:
+        # Guarda centro, zoom e bounds sem disparar rerun extra: o mapa
+        # recriado no proximo rerun nasce no nivel em que o usuario esta,
+        # em vez de voltar ao centro e zoom iniciais.
+        _centro_ret = retorno_mapa.get("center") or {}
+        _zoom_ret = retorno_mapa.get("zoom")
+        if _centro_ret.get("lat") is not None and _zoom_ret is not None:
+            st.session_state["mapa_viewport"] = (
+                float(_centro_ret["lat"]), float(_centro_ret["lng"]), int(_zoom_ret)
+            )
+        _bounds_ret = retorno_mapa.get("bounds") or {}
+        _sw = _bounds_ret.get("_southWest") or {}
+        _ne = _bounds_ret.get("_northEast") or {}
+        if _sw.get("lat") is not None and _ne.get("lat") is not None:
+            _bounds_atuais = (
+                float(_sw["lat"]), float(_sw["lng"]),
+                float(_ne["lat"]), float(_ne["lng"]),
+            )
+            st.session_state["mapa_bounds"] = _bounds_atuais
+            # Com o filtro de area ativo, ele acompanha a area visivel:
+            # ao terminar a descida do agrupamento, os bounds menores
+            # substituem os de antes do zoom e a lista respeita a area.
+            if st.session_state.get("mapa_bounds_filtro"):
+                st.session_state["mapa_bounds_filtro"] = _bounds_atuais
 
     if retorno_mapa and retorno_mapa.get("last_object_clicked"):
         clicado = retorno_mapa["last_object_clicked"]
-        novo_ponto = (round(clicado["lat"], 5), round(clicado["lng"], 5))
-        if st.session_state["ponto_clicado"] != novo_ponto:
-            st.session_state["ponto_clicado"] = novo_ponto
-            st.session_state["cnpj_selecionado_tabela"] = None
-            st.session_state["pagina_leads"] = 1
-            st.rerun()
+        lat_clique, lon_clique = float(clicado["lat"]), float(clicado["lng"])
+        # Marcador de verdade tem a coordenada exata de um ponto da base.
+        # Clique em agrupamento devolve o centroide do grupo, que nao e um
+        # local: nesse caso nao filtra por ponto fantasma, ativa o filtro
+        # pela area visivel e mantem o nivel descido pelo viewport acima.
+        _ponto_exato = None
+        if not pontos_unicos.empty:
+            _dist_lat = (pontos_unicos['lat_grp'] - lat_clique).abs()
+            _dist_lon = (pontos_unicos['lon_grp'] - lon_clique).abs()
+            _idx_perto = (_dist_lat + _dist_lon).idxmin()
+            if _dist_lat.loc[_idx_perto] < 0.0001 and _dist_lon.loc[_idx_perto] < 0.0001:
+                _ponto_exato = (
+                    round(float(pontos_unicos.loc[_idx_perto, 'lat_grp']), 5),
+                    round(float(pontos_unicos.loc[_idx_perto, 'lon_grp']), 5),
+                )
+        if _ponto_exato is not None:
+            if st.session_state["ponto_clicado"] != _ponto_exato:
+                st.session_state["ponto_clicado"] = _ponto_exato
+                st.session_state["mapa_bounds_filtro"] = None
+                st.session_state["cnpj_selecionado_tabela"] = None
+                st.session_state["pagina_leads"] = 1
+                st.rerun()
+        elif st.session_state.get("mapa_bounds"):
+            if not st.session_state.get("mapa_bounds_filtro"):
+                st.session_state["mapa_bounds_filtro"] = st.session_state["mapa_bounds"]
+                st.session_state["ponto_clicado"] = None
+                st.session_state["cnpj_selecionado_tabela"] = None
+                st.session_state["pagina_leads"] = 1
 
 # ==============================================================================
 # ABA 1: LISTA DE LEADS (PAGINADA EM 25 LINHAS) & ATENDIMENTO LADO A LADO
 # ==============================================================================
 with aba_operacao:
     ponto_ativo = st.session_state["ponto_clicado"]
+    bounds_ativo = st.session_state.get("mapa_bounds_filtro")
 
-    if ponto_ativo:
-        lat_c, lon_c = ponto_ativo
+    if ponto_ativo or bounds_ativo:
         col_aviso, col_limpar = st.columns([4, 1.2])
         with col_aviso:
-            st.info(f"Lista filtrada pelo ponto selecionado no mapa (Lat: {lat_c}, Lon: {lon_c})")
+            if ponto_ativo:
+                lat_c, lon_c = ponto_ativo
+                st.info(f"Lista filtrada pelo ponto selecionado no mapa (Lat: {lat_c}, Lon: {lon_c})")
+            else:
+                st.info("Lista filtrada pela área visível do mapa. Mova ou aproxime o mapa para ajustar a área.")
         with col_limpar:
             if st.button("Limpar filtro do mapa", icon=":material/filter_alt_off:", use_container_width=True):
                 st.session_state["ponto_clicado"] = None
+                st.session_state["mapa_bounds_filtro"] = None
                 st.session_state["cnpj_selecionado_tabela"] = None
                 st.session_state["pagina_leads"] = 1
                 st.rerun()
 
-        clausula_tabela = f"{clausula_where} AND ABS(({expr_lat}) - {lat_c}) < 0.001 AND ABS(({expr_lon}) - {lon_c}) < 0.001"
+        if ponto_ativo:
+            lat_c, lon_c = ponto_ativo
+            clausula_tabela = f"{clausula_where} AND ABS(({expr_lat}) - {lat_c}) < 0.001 AND ABS(({expr_lon}) - {lon_c}) < 0.001"
+        else:
+            lat_min_b, lon_min_b, lat_max_b, lon_max_b = bounds_ativo
+            clausula_tabela = (
+                f"{clausula_where} AND latitude BETWEEN {lat_min_b} AND {lat_max_b} "
+                f"AND longitude BETWEEN {lon_min_b} AND {lon_max_b}"
+            )
     else:
         clausula_tabela = clausula_where
 
