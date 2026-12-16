@@ -429,7 +429,7 @@ st.markdown("""
     div[data-testid="stDataFrame"]{border:1px solid var(--tz-line);border-radius:14px;overflow:hidden;background:#FFF}
     .oferta-box{background:#FFF7ED;border:1px solid #EAC9A8;border-radius:16px}
     .oferta-badge{background:var(--tz-red)}
-    .btn-acao-wpp{background:#0F766E;border-radius:11px;min-height:44px}
+    .btn-acao-wpp{background:#0F766E;border-radius:8px;min-height:36px;padding:7px 12px;font-size:13px;gap:6px}.btn-acao-wpp svg{width:16px;height:16px;flex:0 0 auto}.btn-acao-wpp-disabled{border-radius:8px;min-height:36px;padding:7px 12px;font-size:13px;gap:6px}.btn-acao-wpp-disabled svg{width:16px;height:16px;flex:0 0 auto}
     .btn-acao-maps{border-color:#D8D0C2;color:var(--tz-ink)!important;border-radius:11px;min-height:44px}
     .torozin-hero{padding:2.2rem 1rem 1rem 0}
     .tz-eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:.72rem;font-weight:800;color:var(--tz-red)}
@@ -2378,7 +2378,7 @@ with aba_operacao:
                 )
 
                 botao_wpp_html = (
-                    f'<a href="{link_wpp}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>Chamar no WhatsApp</span></a>'
+                    f'<a href="{link_wpp}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>WhatsApp</span></a>'
                     if link_wpp else
                     f'<div class="btn-acao-wpp-disabled">{SVG_WHATSAPP}<span>Sem WhatsApp</span></div>'
                 )
@@ -2626,7 +2626,7 @@ with aba_relatorios:
                     _lead_fila["Sócio"], _lead_fila["Bairro"], _lead_fila["Município"],
                 )
                 if _link_wpp_fila:
-                    _col_wpp.markdown(f'<a href="{_link_wpp_fila}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>Chamar no WhatsApp</span></a>', unsafe_allow_html=True)
+                    _col_wpp.markdown(f'<a href="{_link_wpp_fila}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>WhatsApp</span></a>', unsafe_allow_html=True)
                 else:
                     _col_wpp.caption("Sem WhatsApp")
                 _col_atender.button(
