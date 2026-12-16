@@ -1147,21 +1147,82 @@ if not usuario["acesso_liberado"]:
 ARQUIVO_PARQUET = "leads_rj_completo.parquet"
 HF_TOKEN = st.secrets.get("HF_TOKEN", "")
 
+
+def _parquet_valido(caminho, tamanho_esperado=None):
+    """Valida tamanho e a assinatura PAR1 no início e no fim do arquivo.
+
+    Um download interrompido ou uma página de erro salva com extensão
+    .parquet não passa aqui, evitando que o DuckDB quebre ao ler a base.
+    """
+    try:
+        tamanho = os.path.getsize(caminho)
+    except OSError:
+        return False
+    if tamanho < 8:
+        return False
+    if tamanho_esperado and tamanho != tamanho_esperado:
+        return False
+    try:
+        with open(caminho, "rb") as arquivo:
+            if arquivo.read(4) != b"PAR1":
+                return False
+            arquivo.seek(-4, os.SEEK_END)
+            return arquivo.read(4) == b"PAR1"
+    except OSError:
+        return False
+
+
+def _descartar_arquivo(caminho):
+    try:
+        os.remove(caminho)
+    except OSError:
+        pass
+
+
+# Base local inválida (ex.: download parcial de uma execução anterior) é
+# descartada para forçar um novo download, em vez de quebrar no DuckDB.
+if os.path.exists(ARQUIVO_PARQUET) and not _parquet_valido(ARQUIVO_PARQUET):
+    _descartar_arquivo(ARQUIVO_PARQUET)
+
 if not os.path.exists(ARQUIVO_PARQUET):
     url_parquet = st.secrets.get("PARQUET_URL", "")
-    if url_parquet:
-        with st.spinner("O Torozin está sincronizando a base de dados do Estado do RJ..."):
-            req = urllib.request.Request(url_parquet)
-            if HF_TOKEN:
-                req.add_header("Authorization", f"Bearer {HF_TOKEN}")
-            with urllib.request.urlopen(req) as resp, open(ARQUIVO_PARQUET, "wb") as out_file:
-                while True:
-                    bloco = resp.read(1024 * 1024)
-                    if not bloco:
-                        break
-                    out_file.write(bloco)
-    else:
+    if not url_parquet:
         st.error("Base de dados não encontrada e 'PARQUET_URL' não configurado.")
+        st.stop()
+
+    arquivo_tmp = f"{ARQUIVO_PARQUET}.tmp.{os.getpid()}"
+    baixado = False
+    with st.spinner("O Torozin está sincronizando a base de dados do Estado do RJ..."):
+        for _tentativa in range(2):
+            _descartar_arquivo(arquivo_tmp)
+            try:
+                req = urllib.request.Request(url_parquet)
+                if HF_TOKEN:
+                    req.add_header("Authorization", f"Bearer {HF_TOKEN}")
+                with urllib.request.urlopen(req) as resp, open(arquivo_tmp, "wb") as out_file:
+                    tamanho_esperado = resp.headers.get("Content-Length")
+                    tamanho_esperado = int(tamanho_esperado) if tamanho_esperado else None
+                    while True:
+                        bloco = resp.read(1024 * 1024)
+                        if not bloco:
+                            break
+                        out_file.write(bloco)
+            except Exception:
+                _descartar_arquivo(arquivo_tmp)
+                continue
+
+            # Só promove o temporário a base oficial se estiver íntegro.
+            if _parquet_valido(arquivo_tmp, tamanho_esperado):
+                os.replace(arquivo_tmp, ARQUIVO_PARQUET)
+                baixado = True
+                break
+            _descartar_arquivo(arquivo_tmp)
+
+    if not baixado:
+        st.error(
+            "Não foi possível sincronizar a base de dados agora. "
+            "Atualize a página em alguns instantes para tentar de novo."
+        )
         st.stop()
 
 # ==============================================================================
