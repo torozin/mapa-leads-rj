@@ -1,5 +1,5 @@
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 import streamlit as st
 try:
     from supabase import create_client
@@ -63,32 +63,58 @@ def validar_formato_email(email: str) -> bool:
     return bool(re.match(padrao, str(email or "").strip()))
 
 
-def cadastrar_usuario(nome: str, email: str, cpf_cnpj: str, whatsapp: str, senha: str) -> tuple[bool, str]:
+def _nome_a_partir_do_email(email: str) -> str:
+    local = str(email or "").split("@", 1)[0]
+    nome = re.sub(r"[._+\-]+", " ", local).strip()
+    nome = re.sub(r"\s+", " ", nome)
+    return nome.title() if len(nome) >= 3 else "Usuário Torozin"
+
+
+def cadastrar_usuario(
+    nome: str = "",
+    email: str = "",
+    cpf_cnpj: str = "",
+    whatsapp: str = "",
+    senha: str = "",
+) -> tuple[bool, str]:
+    """Cadastro curto: só e-mail e senha são obrigatórios.
+
+    Nome, CPF/CNPJ e WhatsApp são opcionais nesta etapa e podem ser
+    completados depois, antes da assinatura. Quando CPF/CNPJ é informado,
+    ele é validado e continua único entre as contas.
+    """
     supabase = get_supabase()
-    nome_limpo = str(nome or "").strip()
     email_limpo = str(email or "").strip().lower()
+    nome_limpo = str(nome or "").strip() or _nome_a_partir_do_email(email_limpo)
     whats_limpo = limpar_numeros(whatsapp)
+    doc_informado = bool(str(cpf_cnpj or "").strip())
 
     if len(nome_limpo) < 3:
-        return False, "Informe seu nome completo ou razão social."
+        nome_limpo = _nome_a_partir_do_email(email_limpo)
     if not validar_formato_email(email_limpo):
         return False, "Informe um endereço de e-mail válido."
-    ok_doc, doc_ou_erro = validar_cpf_ou_cnpj(cpf_cnpj)
-    if not ok_doc:
-        return False, doc_ou_erro
-    if len(whats_limpo) < 10 or len(whats_limpo) > 13:
-        return False, "Informe um número de WhatsApp válido com DDD."
     if len(str(senha or "")) < 6:
         return False, "A senha deve ter no mínimo 6 caracteres."
 
-    doc_existente = (
-        supabase.table("perfis_usuarios")
-        .select("id")
-        .eq("cpf_cnpj", doc_ou_erro)
-        .execute()
-    )
-    if doc_existente.data:
-        return False, "Este CPF ou CNPJ já possui uma conta cadastrada no Torozin."
+    doc_limpo = None
+    if doc_informado:
+        ok_doc, doc_ou_erro = validar_cpf_ou_cnpj(cpf_cnpj)
+        if not ok_doc:
+            return False, doc_ou_erro
+        doc_limpo = doc_ou_erro
+
+    if whats_limpo and (len(whats_limpo) < 10 or len(whats_limpo) > 13):
+        return False, "Informe um número de WhatsApp válido com DDD ou deixe o campo em branco."
+
+    if doc_limpo:
+        doc_existente = (
+            supabase.table("perfis_usuarios")
+            .select("id")
+            .eq("cpf_cnpj", doc_limpo)
+            .execute()
+        )
+        if doc_existente.data:
+            return False, "Este CPF ou CNPJ já possui uma conta cadastrada no Torozin."
 
     email_existente = (
         supabase.table("perfis_usuarios")
@@ -112,17 +138,34 @@ def cadastrar_usuario(nome: str, email: str, cpf_cnpj: str, whatsapp: str, senha
         if not res_auth.user:
             return False, "Não foi possível criar o usuário. Tente novamente."
 
-        supabase.table("perfis_usuarios").insert(
-            {
-                "id": res_auth.user.id,
-                "nome": nome_limpo,
-                "email": email_limpo,
-                "cpf_cnpj": doc_ou_erro,
-                "whatsapp": whats_limpo,
-                "plano": "free_trial",
-                "status_assinatura": "trial",
-            }
-        ).execute()
+        perfil = {
+            "id": res_auth.user.id,
+            "nome": nome_limpo,
+            "email": email_limpo,
+            "cpf_cnpj": doc_limpo,
+            "whatsapp": whats_limpo or None,
+            "plano": "free_trial",
+            "status_assinatura": "trial",
+            "validade_acesso": (
+                datetime.now(timezone.utc) + timedelta(days=7)
+            ).isoformat(),
+        }
+        try:
+            supabase.table("perfis_usuarios").insert(perfil).execute()
+        except Exception as erro_perfil:
+            # Compatibilidade com bancos antigos em que cpf_cnpj/whatsapp
+            # ainda são NOT NULL: grava marcadores pendentes e únicos para
+            # não deixar o usuário do Auth sem perfil. A tela de assinatura
+            # pede os dados reais antes de qualquer cobrança.
+            texto_erro = str(erro_perfil).lower()
+            if "23502" not in texto_erro and "not-null" not in texto_erro and "not null" not in texto_erro:
+                raise
+            perfil_compativel = dict(perfil)
+            if not perfil_compativel.get("cpf_cnpj"):
+                perfil_compativel["cpf_cnpj"] = f"pendente-{res_auth.user.id}"
+            if not perfil_compativel.get("whatsapp"):
+                perfil_compativel["whatsapp"] = ""
+            supabase.table("perfis_usuarios").insert(perfil_compativel).execute()
 
         return (
             True,
@@ -135,6 +178,45 @@ def cadastrar_usuario(nome: str, email: str, cpf_cnpj: str, whatsapp: str, senha
             return False, "Este e-mail já está registrado. Verifique sua caixa de entrada ou redefina a senha."
         return False, f"Erro ao concluir cadastro: {e}"
 
+
+def completar_perfil_usuario(
+    user_id: str, nome: str, cpf_cnpj: str, whatsapp: str
+) -> tuple[bool, str]:
+    """Completa os dados pedidos só na assinatura, mantendo CPF/CNPJ único."""
+    nome_limpo = str(nome or "").strip()
+    whats_limpo = limpar_numeros(whatsapp)
+    if len(nome_limpo) < 3:
+        return False, "Informe seu nome completo ou razão social."
+    ok_doc, doc_ou_erro = validar_cpf_ou_cnpj(cpf_cnpj)
+    if not ok_doc:
+        return False, doc_ou_erro
+    if len(whats_limpo) < 10 or len(whats_limpo) > 13:
+        return False, "Informe um número de WhatsApp válido com DDD."
+
+    supabase = get_supabase()
+    doc_existente = (
+        supabase.table("perfis_usuarios")
+        .select("id")
+        .eq("cpf_cnpj", doc_ou_erro)
+        .neq("id", user_id)
+        .execute()
+    )
+    if doc_existente.data:
+        return False, "Este CPF ou CNPJ já possui uma conta cadastrada no Torozin."
+
+    try:
+        supabase.table("perfis_usuarios").update(
+            {
+                "nome": nome_limpo,
+                "cpf_cnpj": doc_ou_erro,
+                "whatsapp": whats_limpo,
+            }
+        ).eq("id", user_id).execute()
+        return True, "Dados completados. Agora você já pode assinar o PRO."
+    except Exception as e:
+        if "duplicate" in str(e).lower() or "unique" in str(e).lower():
+            return False, "Este CPF ou CNPJ já possui uma conta cadastrada no Torozin."
+        return False, "Não foi possível salvar seus dados agora. Tente novamente."
 
 def autenticar_usuario(email: str, senha: str) -> tuple[bool, dict | str]:
     supabase = get_supabase()

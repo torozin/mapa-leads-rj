@@ -21,6 +21,7 @@ from folium.plugins import MarkerCluster
 from auth_db import (
     get_supabase,
     cadastrar_usuario,
+    completar_perfil_usuario,
     autenticar_usuario,
     restaurar_sessao,
     reenviar_email_confirmacao,
@@ -542,6 +543,32 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
 
     if perfil_usuario.get("vitalicio"):
         st.success("✅ Você tem **acesso vitalício** ao Torozin PRO, sem mensalidade e sem vencimento.")
+    elif not perfil_usuario.get("renovacao_automatica") and (
+        len(re.sub(r"\D", "", str(perfil_usuario.get("cpf_cnpj") or ""))) not in (11, 14)
+        or len(re.sub(r"\D", "", str(perfil_usuario.get("whatsapp") or ""))) < 10
+    ):
+        st.info("Para assinar o PRO, complete os dados de cobrança. No teste grátis eles eram opcionais.")
+        with st.form(f"{chave_prefixo}_completar_perfil"):
+            nome_assinatura = st.text_input(
+                "Nome Completo ou Razão Social *",
+                value=str(perfil_usuario.get("nome") or ""),
+            )
+            doc_assinatura = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado")
+            whats_assinatura = st.text_input("WhatsApp com DDD *", placeholder="(21) 99999-9999")
+            if st.form_submit_button("Salvar dados e continuar para assinatura", use_container_width=True):
+                ok_perfil, msg_perfil = completar_perfil_usuario(
+                    uid, nome_assinatura, doc_assinatura, whats_assinatura
+                )
+                if ok_perfil:
+                    perfil_usuario["nome"] = nome_assinatura.strip()
+                    perfil_usuario["cpf_cnpj"] = re.sub(r"\D", "", doc_assinatura)
+                    perfil_usuario["whatsapp"] = re.sub(r"\D", "", whats_assinatura)
+                    st.session_state["usuario"] = verificar_status_acesso(perfil_usuario)
+                    st.success(msg_perfil)
+                    st.rerun()
+                else:
+                    st.error(msg_perfil)
+
     # Caso o usuário NÃO tenha renovação automática ativa -> exibe oferta promocional e opções de pagamento
     elif not perfil_usuario.get("renovacao_automatica"):
         preco_cheio_fmt = f"R$ {VALOR_CHEIO_PRO:,.2f}".replace(".", ",")
@@ -817,16 +844,18 @@ if st.session_state["usuario"] is None:
                         unsafe_allow_html=True,
                     )
                     with st.form("form_cadastro"):
-                        nome_cad = st.text_input("Nome Completo ou Razão Social *")
-                        doc_cad = st.text_input("CPF ou CNPJ *", placeholder="Somente números ou formatado", help="Usado para identificar sua conta e evitar cadastros duplicados. Aceita com ou sem pontuação.")
-                        email_cad = st.text_input("Seu melhor E-mail *")
-                        whats_cad = st.text_input("WhatsApp com DDD *", placeholder="(21) 99999-9999", help="Usado apenas para suporte e avisos da sua conta. Sem spam.")
+                        email_cad = st.text_input("Seu melhor E-mail *", placeholder="seuemail@empresa.com.br")
                         senha_cad = st.text_input("Crie uma Senha (mín. 6 caracteres) *", type="password")
+                        st.caption("Só isso para começar. Nome, CPF/CNPJ e WhatsApp você pode completar depois, antes de assinar.")
+                        with st.expander("Completar agora (opcional)"):
+                            nome_cad = st.text_input("Nome Completo ou Razão Social (opcional)")
+                            doc_cad = st.text_input("CPF ou CNPJ (opcional)", placeholder="Somente números ou formatado", help="Se informar agora, validamos e garantimos que não haja outra conta com o mesmo documento.")
+                            whats_cad = st.text_input("WhatsApp com DDD (opcional)", placeholder="(21) 99999-9999", help="Usado apenas para suporte e avisos da sua conta. Sem spam.")
                         aceite_cad = st.checkbox("Li e concordo com o resumo de termos e privacidade abaixo. *")
 
                         if st.form_submit_button("Começar meus 7 Dias Grátis", use_container_width=True):
-                            if not (nome_cad and doc_cad and email_cad and whats_cad and senha_cad):
-                                st.warning("Todos os campos marcados com * são obrigatórios.")
+                            if not (email_cad and senha_cad):
+                                st.warning("Informe seu e-mail e crie uma senha para começar.")
                             elif not aceite_cad:
                                 st.warning("Para começar o teste, confirme o aceite dos termos e privacidade.")
                             else:
@@ -839,7 +868,7 @@ if st.session_state["usuario"] is None:
             with st.expander("Termos e privacidade (resumo)"):
                 st.write(
                     "O Torozin organiza dados públicos de empresas (base de CNPJs) para prospecção B2B no RJ. "
-                    "Seus dados de cadastro (nome, CPF/CNPJ, e-mail e WhatsApp) são usados para criar e proteger sua conta, "
+                    "Seus dados de cadastro (e-mail e, quando informados, nome, CPF/CNPJ e WhatsApp) são usados para criar e proteger sua conta, "
                     "prestar suporte e processar a assinatura, sem venda dos seus dados pessoais. "
                     "O teste dura 7 dias, sem cartão; depois, o PRO promocional custa R$ 29,90/mês e pode ser cancelado "
                     "mantendo o acesso até o fim do período já pago. Dúvidas: suporte pelo WhatsApp abaixo."
@@ -865,6 +894,8 @@ if st.session_state["usuario"] is None:
 # 2. VERIFICAÇÃO DE PLANO (FREE TRIAL 7 DIAS vs PRO vs EXPIRADO)
 # ==============================================================================
 usuario = verificar_status_acesso(st.session_state["usuario"])
+if not str(usuario.get("nome") or "").strip():
+    usuario["nome"] = str(usuario.get("email") or "Usuário Torozin").split("@", 1)[0]
 st.session_state["usuario"] = usuario
 
 # Grava/atualiza o cookie de sessao (7 dias) quando ha token novo.

@@ -72,11 +72,16 @@ def garantir_cliente_gateway(perfil: dict) -> tuple[bool, str]:
         else:
             return False, res.get("error", "Não foi possível validar o cliente no gateway.")
 
+    cpf_cnpj = "".join(c for c in str(perfil.get("cpf_cnpj") or "") if c.isdigit())
+    whatsapp = "".join(c for c in str(perfil.get("whatsapp") or "") if c.isdigit())
+    if len(cpf_cnpj) not in (11, 14) or len(whatsapp) < 10:
+        return False, "Complete nome, CPF/CNPJ e WhatsApp na aba Plano antes de assinar."
+
     payload = {
-        "name": perfil["nome"],
-        "cpfCnpj": perfil["cpf_cnpj"],
+        "name": perfil.get("nome") or perfil.get("email"),
+        "cpfCnpj": cpf_cnpj,
         "email": perfil["email"],
-        "mobilePhone": perfil["whatsapp"],
+        "mobilePhone": whatsapp,
         "externalReference": perfil["id"],
         "notificationDisabled": False,
     }
