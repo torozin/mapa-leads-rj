@@ -1609,6 +1609,8 @@ def limpar_filtros():
     # chave nem sempre redesenha o selectbox, e o filtro de 90 dias
     # seguia ativo zerando os modelos rapidos de segmento.
     st.session_state["f_abertura"] = "Todas as Datas"
+    st.session_state.pop("modelo_cnae_codigos", None)
+    st.session_state.pop("modelo_nome", None)
     st.session_state.pop("fila_retorno_snapshot", None)
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
@@ -1706,6 +1708,224 @@ MODELOS_BUSCA = {
     ),
 }
 
+# --- CNAE POR CODIGO (modelos rapidos, 16/12) ---
+# Investigacao da base real: o parquet NAO tem coluna de codigo CNAE.
+# A carga (carga_completa_rj.py) grava em atividade_principal a
+# DESCRICAO vinda da tabela CNAE da Receita e, quando o codigo nao esta
+# nessa tabela, grava o texto literal "CNAE 1234567". Resultado: buscar
+# por frase/descricao e fragil (Material e Oficinas voltavam 0 no app
+# publicado mesmo com termos oficiais, e o filtro de atividades so
+# lista as descricoes que a carga conseguiu resolver).
+#
+# Correcao: os modelos passam a filtrar por CODIGO CNAE (subclasses
+# oficiais CNAE 2.0), usando os canais que a base realmente oferece:
+# 1. Se um parquet futuro trouxer coluna de codigo (cnae_principal,
+#    codigo_cnae, cnae...), ela e detectada e usada direto.
+# 2. Sem a coluna, o codigo e extraido do proprio atividade_principal
+#    nos registros gravados como "CNAE 1234567".
+# 3. Para os registros com descricao, casa a DESCRICAO OFICIAL EXATA
+#    (normalizada) dos codigos do modelo, vinda da tabela abaixo, em
+#    vez de chutar termos soltos com ILIKE.
+# A mesma tabela enriquece a exibicao: registro "CNAE 4744001" aparece
+# com a descricao oficial na tabela e no filtro de atividades.
+CNAE_DESCRICOES = {
+    # Restaurantes e bares
+    "5611201": "Restaurantes e similares",
+    "5611203": "Lanchonetes, casas de chá, de sucos e similares",
+    "5611204": "Bares e outros estabelecimentos especializados em servir bebidas, sem entretenimento",
+    "5611205": "Bares e outros estabelecimentos especializados em servir bebidas, com entretenimento",
+    "5612100": "Serviços ambulantes de alimentação",
+    "5620101": "Empresas de refeições coletivas",
+    "5620102": "Serviços de alimentação para eventos e recepções (bufê)",
+    "5620103": "Cantinas (serviços de alimentação privativos)",
+    "5620104": "Fornecimento de refeições preparadas predominantemente para consumo domiciliar",
+    # Clinicas e saude
+    "8610101": "Atividades de atendimento hospitalar, exceto pronto-socorro e unidades para atendimento a urgências",
+    "8610102": "Atividades de atendimento em pronto-socorro e unidades hospitalares para atendimento a urgências",
+    "8621601": "UTI móvel",
+    "8621602": "Serviços móveis de atendimento a urgências, exceto por UTI móvel",
+    "8622400": "Serviços de remoção de pacientes, exceto os serviços móveis de atendimento a urgências",
+    "8630501": "Atividade médica ambulatorial com recursos para realização de procedimentos cirúrgicos",
+    "8630502": "Atividade médica ambulatorial com recursos para realização de exames complementares",
+    "8630503": "Atividade médica ambulatorial restrita a consultas",
+    "8630504": "Atividade odontológica",
+    "8630506": "Serviços de vacinação e imunização humana",
+    "8630507": "Atividades de reprodução humana assistida",
+    "8630599": "Atividades de atenção ambulatorial não especificadas anteriormente",
+    "8640101": "Laboratórios de anatomia patológica e citopatologia",
+    "8640102": "Laboratórios clínicos",
+    "8640103": "Serviços de diálise e nefrologia",
+    "8640104": "Serviços de tomografia",
+    "8640105": "Serviços de diagnóstico por imagem com uso de radiação ionizante, exceto tomografia",
+    "8640106": "Serviços de ressonância magnética",
+    "8640107": "Serviços de diagnóstico por imagem sem uso de radiação ionizante, exceto ressonância magnética",
+    "8640108": "Serviços de diagnóstico por métodos ópticos (endoscopia e outros exames análogos)",
+    "8640109": "Serviços de diagnóstico por registro gráfico (ECG, EEG e outros exames análogos)",
+    "8640110": "Serviços de medicina nuclear",
+    "8640111": "Serviços de radioterapia",
+    "8640112": "Serviços de hemoterapia",
+    "8640113": "Serviços de litotripsia",
+    "8640114": "Serviços de bancos de células e tecidos humanos",
+    "8640199": "Atividades de serviços de complementação diagnóstica e terapêutica não especificadas anteriormente",
+    "8650001": "Atividades de enfermagem",
+    "8650002": "Atividades de profissionais da nutrição",
+    "8650003": "Atividades de psicologia e psicanálise",
+    "8650004": "Atividades de fisioterapia",
+    "8650005": "Atividades de terapia ocupacional",
+    "8650006": "Atividades de fonoaudiologia",
+    "8650007": "Atividades de terapia de nutrição enteral e parenteral",
+    "8650099": "Atividades de profissionais da área de saúde não especificadas anteriormente",
+    "8690901": "Atividades de práticas integrativas e complementares em saúde humana",
+    "8690902": "Atividades de bancos de leite humano",
+    "8690903": "Atividades de acupuntura",
+    "8690904": "Atividades de podologia",
+    "8690999": "Outras atividades de atenção à saúde humana não especificadas anteriormente",
+    # Beleza e estetica
+    "9602501": "Cabeleireiros, manicure e pedicure",
+    "9602502": "Atividades de estética e outros serviços de cuidados com a beleza",
+    # Material de construcao
+    "4671100": "Comércio atacadista de madeira e produtos derivados",
+    "4672900": "Comércio atacadista de ferragens e ferramentas",
+    "4673700": "Comércio atacadista de material elétrico",
+    "4674500": "Comércio atacadista de cimento",
+    "4679601": "Comércio atacadista de materiais de construção não especificados anteriormente",
+    "4741500": "Comércio varejista de tintas e materiais para pintura",
+    "4742300": "Comércio varejista de material elétrico",
+    "4743100": "Comércio varejista de vidros",
+    "4744001": "Comércio varejista de ferragens e ferramentas",
+    "4744002": "Comércio varejista de madeira e artefatos",
+    "4744003": "Comércio varejista de materiais hidráulicos",
+    "4744004": "Comércio varejista de cal, areia, pedra britada, tijolos e telhas",
+    "4744005": "Comércio varejista de materiais de construção não especificados anteriormente",
+    "4744099": "Comércio varejista de materiais de construção em geral",
+    # Oficinas e autopecas
+    "2950600": "Recondicionamento e recuperação de motores para veículos automotores",
+    "4520001": "Serviços de manutenção e reparação mecânica de veículos automotores",
+    "4520002": "Serviços de lanternagem ou funilaria e pintura de veículos automotores",
+    "4520003": "Serviços de manutenção e reparação elétrica de veículos automotores",
+    "4520004": "Serviços de alinhamento e balanceamento de veículos automotores",
+    "4520005": "Serviços de lavagem, lubrificação e polimento de veículos automotores",
+    "4520006": "Serviços de borracharia para veículos automotores",
+    "4520007": "Serviços de instalação, manutenção e reparação de acessórios para veículos automotores",
+    "4520008": "Serviços de capotaria",
+    "4530701": "Comércio por atacado de peças e acessórios novos para veículos automotores",
+    "4530702": "Comércio por atacado de pneumáticos e câmaras de ar",
+    "4530703": "Comércio a varejo de peças e acessórios novos para veículos automotores",
+    "4530704": "Comércio a varejo de peças e acessórios usados para veículos automotores",
+    "4530705": "Comércio a varejo de pneumáticos e câmaras de ar",
+    "4530706": "Representantes comerciais e agentes do comércio de peças e acessórios novos e usados para veículos automotores",
+    "4543900": "Manutenção e reparação de motocicletas e motonetas",
+    # Pet shops e veterinarias
+    "4623109": "Comércio atacadista de alimentos para animais",
+    "4789004": "Comércio varejista de animais vivos e de artigos e alimentos para animais de estimação",
+    "7500100": "Atividades veterinárias",
+    "9609207": "Alojamento de animais domésticos",
+    "9609208": "Higiene e embelezamento de animais domésticos",
+}
+
+MODELOS_CNAE = {
+    "Restaurantes e bares": [
+        "5611201", "5611203", "5611204", "5611205", "5612100",
+        "5620101", "5620102", "5620103", "5620104",
+    ],
+    "Clínicas e saúde": [
+        "8610101", "8610102", "8621601", "8621602", "8622400",
+        "8630501", "8630502", "8630503", "8630504", "8630506",
+        "8630507", "8630599", "8640101", "8640102", "8640103",
+        "8640104", "8640105", "8640106", "8640107", "8640108",
+        "8640109", "8640110", "8640111", "8640112", "8640113",
+        "8640114", "8640199", "8650001", "8650002", "8650003",
+        "8650004", "8650005", "8650006", "8650007", "8650099",
+        "8690901", "8690902", "8690903", "8690904", "8690999",
+    ],
+    "Beleza e estética": ["9602501", "9602502"],
+    "Material de construção": [
+        "4671100", "4672900", "4673700", "4674500", "4679601",
+        "4741500", "4742300", "4743100", "4744001", "4744002",
+        "4744003", "4744004", "4744005", "4744099",
+    ],
+    "Oficinas e autopeças": [
+        "2950600", "4520001", "4520002", "4520003", "4520004",
+        "4520005", "4520006", "4520007", "4520008", "4530701",
+        "4530702", "4530703", "4530704", "4530705", "4530706",
+        "4543900",
+    ],
+    "Pet shops e veterinárias": [
+        "4623109", "4789004", "7500100", "9609207", "9609208",
+    ],
+}
+
+
+@st.cache_data(ttl=3600)
+def _coluna_codigo_cnae():
+    # Nome da coluna de codigo CNAE do parquet, se existir. O parquet
+    # atual nao tem nenhuma (so a descricao), entao o padrao e None e
+    # o codigo sai do texto de atividade_principal. Se a proxima carga
+    # incluir a coluna, o filtro por codigo passa a usa-la direto.
+    try:
+        df_cols = query_df(f"DESCRIBE SELECT * FROM '{ARQUIVO_PARQUET}'")
+        nomes = [str(c).lower() for c in df_cols["column_name"].tolist()]
+    except Exception:
+        return None
+    for candidato in ("cnae_principal", "codigo_cnae", "cnae_codigo", "cod_cnae", "cnae"):
+        if candidato in nomes:
+            return candidato
+    return None
+
+
+def _expr_codigo_cnae():
+    # Expressao SQL com o codigo CNAE de 7 digitos de cada registro:
+    # da coluna de codigo, quando o parquet tiver uma; senao, do texto
+    # "CNAE 1234567" que a carga grava quando falta a descricao.
+    coluna = _coluna_codigo_cnae()
+    if coluna:
+        return f"regexp_replace(CAST({coluna} AS VARCHAR), '[^0-9]', '', 'g')"
+    return (
+        "coalesce("
+        "nullif(regexp_extract(coalesce(atividade_principal, ''), '^\\s*CNAE[^0-9]*([0-9]{7})', 1), ''), "
+        "nullif(regexp_extract(coalesce(atividade_principal, ''), '^\\s*([0-9]{7})\\s*$', 1), ''), "
+        "'')"
+    )
+
+
+def condicao_segmento_por_codigos(codigos):
+    # Condicao de segmento por CODIGO CNAE: (fragmento, parametros).
+    # Casa o codigo (coluna propria ou embutido no texto) OU a descricao
+    # oficial exata normalizada dos codigos, vinda de CNAE_DESCRICOES.
+    codigos = [str(c) for c in (codigos or []) if str(c).strip()]
+    if not codigos:
+        return None, []
+    descricoes = [_norm_busca(CNAE_DESCRICOES[c]) for c in codigos if c in CNAE_DESCRICOES]
+    descricoes = [d for d in dict.fromkeys(descricoes) if d]
+    placeholders_cod = ", ".join(["?"] * len(codigos))
+    partes = [f"{_expr_codigo_cnae()} IN ({placeholders_cod})"]
+    parametros = list(codigos)
+    if descricoes:
+        placeholders_desc = ", ".join(["?"] * len(descricoes))
+        partes.append(f"{EXPR_ATIVIDADE_NORM} IN ({placeholders_desc})")
+        parametros.extend(descricoes)
+    return "(" + " OR ".join(partes) + ")", parametros
+
+
+def _descricao_cnae(valor):
+    # Enriquecimento de exibicao: "CNAE 4744001" (ou o codigo puro)
+    # vira a descricao oficial quando o codigo esta na tabela. Valores
+    # que ja sao descricao passam intactos.
+    texto = str(valor or "").strip()
+    m = re.match(r"^\s*CNAE[^0-9]*([0-9]{7})\s*$", texto) or re.match(r"^\s*([0-9]{7})\s*$", texto)
+    if m and m.group(1) in CNAE_DESCRICOES:
+        return CNAE_DESCRICOES[m.group(1)]
+    return valor
+
+
+def _rotulo_atividade(valor):
+    # Rotulo do filtro de atividades: mostra a descricao oficial dos
+    # registros gravados so com o codigo, sem mudar o valor do filtro.
+    descricao = _descricao_cnae(valor)
+    if descricao != valor:
+        return f"{descricao} (CNAE {re.search(r'([0-9]{7})', str(valor)).group(1)})"
+    return str(valor)
+
 
 def _norm_busca(texto):
     # Normalizacao dos termos de busca: sem acento, minuscula, qualquer
@@ -1781,7 +2001,7 @@ def condicao_segmento(termos, usar_tokens_reserva=False):
     return fragmento, parametros
 
 
-def aplicar_modelo_busca(termo=None, abertura="Todas as Datas"):
+def aplicar_modelo_busca(termo=None, abertura="Todas as Datas", nome_modelo=None):
     # Modelo rapido comeca do zero nos filtros restritivos, mantendo so
     # o municipio. Sem isso, um recem-abertas de 90 dias, um CNAE exato,
     # um bairro ou uma Prioridade A de uma busca anterior continuavam
@@ -1791,6 +2011,14 @@ def aplicar_modelo_busca(termo=None, abertura="Todas as Datas"):
         if _chave != "f_municipio":
             st.session_state.pop(_chave, None)
     st.session_state["f_abertura"] = abertura
+    # Segmento do modelo agora e por CODIGO CNAE (MODELOS_CNAE). O
+    # termo em texto continua gravado para compatibilidade (banner,
+    # alertas salvos antigos) e como reserva se o codigo nao casar.
+    st.session_state.pop("modelo_cnae_codigos", None)
+    st.session_state.pop("modelo_nome", None)
+    if nome_modelo and MODELOS_CNAE.get(nome_modelo):
+        st.session_state["modelo_cnae_codigos"] = list(MODELOS_CNAE[nome_modelo])
+        st.session_state["modelo_nome"] = nome_modelo
     if termo:
         st.session_state["termo_segmento"] = termo
     st.session_state["f_celular"] = True
@@ -1804,14 +2032,19 @@ st.caption("Comece por um modelo rápido (depois ajuste bairro e filtros):")
 _cols_modelos = st.columns(len(MODELOS_BUSCA) + 1)
 for _i, (_nome_modelo, _termo_modelo) in enumerate(MODELOS_BUSCA.items()):
     if _cols_modelos[_i].button(_nome_modelo, key=f"modelo_{_i}", use_container_width=True):
-        aplicar_modelo_busca(termo=_termo_modelo)
+        aplicar_modelo_busca(termo=_termo_modelo, nome_modelo=_nome_modelo)
 if _cols_modelos[-1].button("Recém-abertas (90 dias)", key="modelo_recentes", use_container_width=True):
     aplicar_modelo_busca(abertura="Últimos 90 dias")
-if st.session_state.get("termo_segmento"):
+if st.session_state.get("termo_segmento") or st.session_state.get("modelo_cnae_codigos"):
     _c_termo, _c_limpar_termo = st.columns([4, 1])
-    _c_termo.info(f"Modelo rápido ativo: {st.session_state['termo_segmento'].replace('|', ', ')}.")
+    if st.session_state.get("modelo_nome"):
+        _c_termo.info(f"Modelo rápido ativo: {st.session_state['modelo_nome']} (por código CNAE).")
+    else:
+        _c_termo.info(f"Modelo rápido ativo: {st.session_state['termo_segmento'].replace('|', ', ')}.")
     if _c_limpar_termo.button("Remover modelo", key="remover_modelo"):
         st.session_state.pop("termo_segmento", None)
+        st.session_state.pop("modelo_cnae_codigos", None)
+        st.session_state.pop("modelo_nome", None)
         st.rerun()
 
 # --- BARRA DE FILTROS COMPACTA (PC E CELULAR) ---
@@ -1897,6 +2130,7 @@ with st.container(border=True):
         "Segmento / Atividade Principal (CNAE)",
         ["Todas"] + listar_opcoes_distintas("atividade_principal", cidade_selecionada, bairro_selecionado),
         key="f_atividade",
+        format_func=lambda _v: _v if _v == "Todas" else _rotulo_atividade(_v),
     )
     st.button("Limpar filtros", key="btn_limpar_filtros", on_click=limpar_filtros)
     with st.expander("Minha carteira e alertas", expanded=False):
@@ -1931,7 +2165,8 @@ with st.container(border=True):
         if st.button("Salvar alerta desta busca", key="salvar_alerta"):
             _alertas = st.session_state.setdefault("alertas_busca", [])
             _novo = {"cidade": cidade_selecionada, "bairro": bairro_selecionado,
-                     "termo": st.session_state.get("termo_segmento", ""), "atividade": atividade_selecionada}
+                     "termo": st.session_state.get("termo_segmento", ""), "atividade": atividade_selecionada,
+                     "codigos": list(st.session_state.get("modelo_cnae_codigos") or [])}
             if _novo not in _alertas:
                 _alertas.append(_novo)
                 if salvar_alerta_busca(user_id_atual, _novo):
@@ -1945,7 +2180,12 @@ with st.container(border=True):
             _params_alerta = [_alerta["cidade"]]
             if _alerta["bairro"] != "Todos":
                 _cond_alerta.append("bairro = ?"); _params_alerta.append(_alerta["bairro"])
-            if _alerta.get("termo"):
+            if _alerta.get("codigos"):
+                _frag_alerta, _pars_alerta = condicao_segmento_por_codigos(_alerta["codigos"])
+                if _frag_alerta:
+                    _cond_alerta.append(_frag_alerta)
+                    _params_alerta.extend(_pars_alerta)
+            elif _alerta.get("termo"):
                 _termos_alerta = _dividir_termos_modelo(_alerta["termo"])
                 _frag_alerta, _pars_alerta = condicao_segmento(_termos_alerta)
                 if _frag_alerta:
@@ -2059,7 +2299,8 @@ chave_filtro_atual = (
     atividade_selecionada, filtro_contato, busca_logradouro, busca_texto,
     filtro_abertura, somente_celular, somente_com_socio, raio_km_label,
     ordenacao_escolhida, filtro_grupo_economico, somente_prioridade_a,
-    st.session_state.get("termo_segmento")
+    st.session_state.get("termo_segmento"),
+    tuple(st.session_state.get("modelo_cnae_codigos") or []),
 )
 if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
     st.session_state["ponto_clicado"] = None
@@ -2075,7 +2316,19 @@ params = [cidade_selecionada]
 _idx_cond_segmento = None
 _n_pars_segmento = 0
 _termos_modelo = []
-if st.session_state.get("termo_segmento"):
+_codigos_modelo = list(st.session_state.get("modelo_cnae_codigos") or [])
+if _codigos_modelo:
+    # Caminho principal: segmento por CODIGO CNAE (codigo embutido no
+    # texto, coluna de codigo se existir, ou descricao oficial exata).
+    _frag_segmento, _pars_segmento = condicao_segmento_por_codigos(_codigos_modelo)
+    if _frag_segmento:
+        condicoes.append(_frag_segmento)
+        params.extend(_pars_segmento)
+        _idx_cond_segmento = len(condicoes) - 1
+        _n_pars_segmento = len(_pars_segmento)
+    if st.session_state.get("termo_segmento"):
+        _termos_modelo = _dividir_termos_modelo(st.session_state["termo_segmento"])
+elif st.session_state.get("termo_segmento"):
     _termos_modelo = _dividir_termos_modelo(st.session_state["termo_segmento"])
     _frag_segmento, _pars_segmento = condicao_segmento(_termos_modelo)
     if _frag_segmento:
@@ -2284,8 +2537,16 @@ if _idx_cond_segmento is not None and _termos_modelo:
     except Exception:
         _total_base = None
     if _total_base == 0:
-        _frag_reserva, _pars_reserva = condicao_segmento(_termos_modelo, usar_tokens_reserva=True)
-        if _frag_reserva:
+        # Tentativas em ordem: se o caminho principal foi por codigo
+        # CNAE, tenta o texto do modelo; depois os tokens reserva.
+        _tentativas = []
+        if _codigos_modelo and _termos_modelo:
+            _tentativas.append(("texto", condicao_segmento(_termos_modelo)))
+        if _termos_modelo:
+            _tentativas.append(("reserva", condicao_segmento(_termos_modelo, usar_tokens_reserva=True)))
+        for _tipo_tentativa, (_frag_reserva, _pars_reserva) in _tentativas:
+            if not _frag_reserva:
+                continue
             _cond_reserva = list(condicoes)
             _cond_reserva[_idx_cond_segmento] = _frag_reserva
             _pars_novos = (
@@ -2301,8 +2562,11 @@ if _idx_cond_segmento is not None and _termos_modelo:
             if _total_reserva and int(_total_reserva) > 0:
                 condicoes = _cond_reserva
                 params = _pars_novos
+                _n_pars_segmento = len(_pars_reserva)
                 _total_base = int(_total_reserva)
-                st.session_state["modelo_busca_ampliada"] = True
+                if _tipo_tentativa == "reserva":
+                    st.session_state["modelo_busca_ampliada"] = True
+                break
     if _total_base == 0 and _idx_cond_celular is not None:
         _cond_sem_cel = [c for i, c in enumerate(condicoes) if i != _idx_cond_celular]
         try:
@@ -2553,6 +2817,9 @@ with aba_operacao:
     """, params)
 
     if not df_previa.empty:
+        # Enriquecimento: registro gravado so com o codigo ("CNAE
+        # 4744001") mostra a descricao oficial da tabela CNAE.
+        df_previa["Atividade Principal"] = df_previa["Atividade Principal"].apply(_descricao_cnae)
         nomes_curtos_status = {
             "Contatado - Em Negociação": "Negociação",
             "Contatado - Retornar Depois": "Retornar",
@@ -2621,7 +2888,7 @@ with aba_operacao:
             ]
             df_previa = df_previa[[c for c in ordem_colunas if c in df_previa.columns]]
             if st.session_state.get("visao_colunas_leads") == "Enxuta (celular)":
-                _colunas_enxutas = ["Empresa", "CNPJ", "Telefone", "Endereço Completo", "Bairro", "Município", "Prioridade", "Status", "Dist."]
+                _colunas_enxutas = ["Empresa", "CNPJ", "Telefone", "Endereço Completo", "Bairro", "Município", "Sócio-Administrador", "Prioridade", "Status", "Dist."]
                 df_exibicao = df_previa[[c for c in _colunas_enxutas if c in df_previa.columns]]
             else:
                 df_exibicao = df_previa
@@ -3100,6 +3367,8 @@ with aba_relatorios:
                         ORDER BY {clausula_order}
                         LIMIT {LIMITE_EXPORTACAO}
                     """, params)
+                    if not df_exp.empty:
+                        df_exp["Atividade Principal"] = df_exp["Atividade Principal"].apply(_descricao_cnae)
                     if not df_contatos.empty:
                         df_exp = df_exp.merge(
                             df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao"]],
@@ -3131,6 +3400,8 @@ with aba_relatorios:
                         ORDER BY {clausula_order}
                         LIMIT {LIMITE_EXPORTACAO}
                     """, params)
+                    if not df_exp.empty:
+                        df_exp["Atividade Principal"] = df_exp["Atividade Principal"].apply(_descricao_cnae)
                     if not df_contatos.empty:
                         df_exp = df_exp.merge(
                             df_contatos[["cnpj", "status", "data_contato", "data_retorno", "observacao"]],
