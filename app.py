@@ -1,5 +1,6 @@
 import os
 import re
+import unicodedata
 import io
 import gc
 import base64
@@ -1667,8 +1668,18 @@ def voltar_para_fila():
 # sempre aparece nela: oficina vira "manutencao e reparacao mecanica de
 # veiculos", autopecas vira "pecas e acessorios para veiculos", pet shop
 # vira "animais de estimacao" e clinica vira "atividade medica" ou
-# "atividade odontologica". A busca usa strip_accents dos dois lados e
-# OR entre os termos separados por |.
+# "atividade odontologica".
+#
+# Correcao de robustez (16/12): com strip_accents(atividade_principal)
+# ILIKE strip_accents(?) em parametro, Clinicas casou (3.188) mas
+# Material, Oficinas e Pet voltaram 0 no app publicado, embora os termos
+# existam nas descricoes oficiais. A busca nao depende mais de funcao
+# aplicada sobre parametro ligado nem da grafia exata da base: termo e
+# coluna passam pela MESMA normalizacao forte (sem acento, minuscula,
+# pontuacao virando espaco, espacos colapsados), o termo normalizado em
+# Python (_norm_busca) e a coluna em SQL (EXPR_ATIVIDADE_NORM). Se mesmo
+# assim a frase completa voltar zero, a consulta tenta de novo com os
+# tokens reserva (primeira palavra de cada termo) antes de mostrar 0.
 MODELOS_BUSCA = {
     "Restaurantes e bares": "restaurante|lanchonete|servir bebidas|bares",
     "Clínicas e saúde": (
@@ -1685,12 +1696,52 @@ MODELOS_BUSCA = {
         "madeira e artefatos"
     ),
     "Oficinas e autopeças": (
-        "manutencao e reparacao|reparacao mecanica|lanternagem|"
-        "borracharia|alinhamento e balanceamento|pecas e acessorios|"
-        "autopecas|oficina"
+        "manutencao e reparacao|reparacao mecanica|veiculos automotores|"
+        "lanternagem|borracharia|alinhamento e balanceamento|"
+        "pecas e acessorios|autopecas|oficina"
     ),
-    "Pet shops e veterinárias": "veterinari|animais de estimacao|animais vivos|pet shop",
+    "Pet shops e veterinárias": (
+        "veterinari|animais de estimacao|animais vivos|pet shop|"
+        "alimentos para animais"
+    ),
 }
+
+
+def _norm_busca(texto):
+    # Normalizacao dos termos de busca: sem acento, minuscula, qualquer
+    # pontuacao virando espaco e espacos repetidos colapsados. Precisa
+    # espelhar EXPR_ATIVIDADE_NORM, aplicada na coluna em SQL.
+    texto = unicodedata.normalize("NFKD", str(texto or ""))
+    texto = "".join(c for c in texto if not unicodedata.combining(c))
+    texto = re.sub(r"[^a-z0-9]+", " ", texto.lower())
+    return re.sub(r"\s+", " ", texto).strip()
+
+
+# Expressao SQL que normaliza atividade_principal do mesmo jeito que
+# _norm_busca normaliza os termos: strip_accents + lower, pontuacao
+# virando espaco e espacos colapsados, com trim nas pontas.
+EXPR_ATIVIDADE_NORM = (
+    "trim(regexp_replace(regexp_replace("
+    "lower(strip_accents(coalesce(atividade_principal, ''))), "
+    "'[^a-z0-9]+', ' ', 'g'), ' +', ' ', 'g'))"
+)
+
+
+def condicao_segmento(termos, usar_tokens_reserva=False):
+    # Recebe termos JA normalizados por _norm_busca e devolve
+    # (fragmento SQL, parametros) com OR entre eles sobre a coluna
+    # normalizada. Com usar_tokens_reserva, troca cada termo pela sua
+    # primeira palavra (a mais distintiva: ferragens, lanternagem,
+    # veterinari, animais, odontolog...), para a segunda tentativa
+    # quando a frase completa nao casa com nada na base.
+    if usar_tokens_reserva:
+        termos = [t.split(" ")[0] for t in termos if t.split(" ")]
+        termos = [t for t in dict.fromkeys(termos) if len(t) >= 4]
+    termos = [t for t in termos if t]
+    if not termos:
+        return None, []
+    fragmento = "(" + " OR ".join([f"{EXPR_ATIVIDADE_NORM} ILIKE ?"] * len(termos)) + ")"
+    return fragmento, [f"%{t}%" for t in termos]
 
 
 def aplicar_modelo_busca(termo=None, abertura="Todas as Datas"):
@@ -1858,11 +1909,11 @@ with st.container(border=True):
             if _alerta["bairro"] != "Todos":
                 _cond_alerta.append("bairro = ?"); _params_alerta.append(_alerta["bairro"])
             if _alerta.get("termo"):
-                _termos_alerta = [t.strip() for t in str(_alerta["termo"]).split("|") if t.strip()]
-                _cond_alerta.append("(" + " OR ".join(
-                    ["strip_accents(atividade_principal) ILIKE strip_accents(?)"] * len(_termos_alerta)
-                ) + ")")
-                _params_alerta.extend(f"%{t}%" for t in _termos_alerta)
+                _termos_alerta = [_norm_busca(t) for t in str(_alerta["termo"]).split("|")]
+                _frag_alerta, _pars_alerta = condicao_segmento([t for t in _termos_alerta if t])
+                if _frag_alerta:
+                    _cond_alerta.append(_frag_alerta)
+                    _params_alerta.extend(_pars_alerta)
             elif _alerta.get("atividade") not in (None, "Todas"):
                 _cond_alerta.append("atividade_principal = ?"); _params_alerta.append(_alerta["atividade"])
             try:
@@ -1984,12 +2035,16 @@ if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
 
 condicoes = ["cidade = ?"]
 params = [cidade_selecionada]
+_idx_cond_segmento = None
+_termos_modelo = []
 if st.session_state.get("termo_segmento"):
-    _termos_modelo = [t.strip() for t in str(st.session_state["termo_segmento"]).split("|") if t.strip()]
-    condicoes.append("(" + " OR ".join(
-        ["strip_accents(atividade_principal) ILIKE strip_accents(?)"] * len(_termos_modelo)
-    ) + ")")
-    params.extend(f"%{t}%" for t in _termos_modelo)
+    _termos_modelo = [_norm_busca(t) for t in str(st.session_state["termo_segmento"]).split("|")]
+    _termos_modelo = [t for t in _termos_modelo if t]
+    _frag_segmento, _pars_segmento = condicao_segmento(_termos_modelo)
+    if _frag_segmento:
+        condicoes.append(_frag_segmento)
+        params.extend(_pars_segmento)
+        _idx_cond_segmento = len(condicoes) - 1
 
 if bairro_selecionado != "Todos" and raio_km_valor is None:
     condicoes.append("bairro = ?")
@@ -2168,6 +2223,40 @@ elif ordenacao_escolhida == "Endereço / Rua (A-Z)":
 else:
     clausula_order = "score_pts DESC, nome_exibicao"
 
+# Segunda tentativa do modelo rapido: se a busca pela frase completa do
+# segmento voltar zero com todos os demais filtros, troca a condicao do
+# segmento pelos tokens reserva (primeira palavra de cada termo) e so
+# adota a troca se ela trouxer resultado. Os parametros do segmento sao
+# os primeiros depois do municipio, na mesma ordem em que a condicao
+# foi montada, entao a troca e localizada neles.
+st.session_state["modelo_busca_ampliada"] = False
+if _idx_cond_segmento is not None and _termos_modelo:
+    _frag_reserva, _pars_reserva = condicao_segmento(_termos_modelo, usar_tokens_reserva=True)
+    if _frag_reserva:
+        try:
+            _total_frase = query_scalar(
+                f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {' AND '.join(condicoes)}", params
+            )
+        except Exception:
+            _total_frase = None
+        if _total_frase == 0:
+            _cond_reserva = list(condicoes)
+            _cond_reserva[_idx_cond_segmento] = _frag_reserva
+            _pars_novos = (
+                params[:1] + _pars_reserva + params[1 + len(_termos_modelo):]
+            )
+            try:
+                _total_reserva = query_scalar(
+                    f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {' AND '.join(_cond_reserva)}",
+                    _pars_novos,
+                )
+            except Exception:
+                _total_reserva = 0
+            if _total_reserva and int(_total_reserva) > 0:
+                condicoes = _cond_reserva
+                params = _pars_novos
+                st.session_state["modelo_busca_ampliada"] = True
+
 clausula_where = " AND ".join(condicoes)
 filtro_geo_rj = "latitude BETWEEN -23.5 AND -20.7 AND longitude BETWEEN -45.0 AND -40.9"
 expr_lat = "ROUND(latitude, 5)"
@@ -2176,6 +2265,8 @@ expr_lon = "ROUND(longitude, 5)"
 total_filtrado = query_scalar(f"SELECT COUNT(*) FROM '{ARQUIVO_PARQUET}' WHERE {clausula_where}", params)
 
 m1, m2, m3, m4 = st.columns(4)
+if st.session_state.get("modelo_busca_ampliada"):
+    st.info("A busca pela frase completa do modelo não encontrou empresas nesta base, então ampliei automaticamente para as palavras principais do segmento.")
 m1.metric("Empresas Filtradas", f"{total_filtrado:,}".replace(",", "."))
 m2.metric("Meus Leads Contatados", f"{len(df_contatos):,}".replace(",", "."))
 m3.metric("Meus Retornos Hoje/Atrasados", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
