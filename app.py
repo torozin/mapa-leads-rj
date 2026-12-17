@@ -628,6 +628,12 @@ if "cnpj_selecionado_tabela" not in st.session_state:
     st.session_state["cnpj_selecionado_tabela"] = None
 if "pagina_leads" not in st.session_state:
     st.session_state["pagina_leads"] = 1
+if "filtros_gen" not in st.session_state:
+    # Geracao dos widgets de filtro: "Limpar filtros" incrementa este
+    # numero e todos os widgets de filtro renascem com chave nova, sem
+    # nenhum valor anterior. E o unico reset que o Streamlit garante:
+    # mexer na chave de um widget ja desenhado nao limpa o campo.
+    st.session_state["filtros_gen"] = 0
 if "gps_lat" not in st.session_state:
     st.session_state["gps_lat"] = None
 if "gps_lon" not in st.session_state:
@@ -1662,17 +1668,96 @@ CHAVES_FILTRO_FILA = [
     "f_natureza", "f_idade", "f_capital", "f_atividade", "termo_segmento",
 ]
 
+# Chaves de filtro que sao WIDGETS de verdade (selectbox/text_input).
+# Elas vivem na sessao com sufixo de geracao: "f_rua__g3". As demais
+# chaves de CHAVES_FILTRO_FILA (f_celular, f_socio, f_prioridade_a e
+# termo_segmento) sao estado logico, sem widget, e ficam sem sufixo.
+CHAVES_WIDGET_FILTRO = [
+    "f_municipio", "f_bairro", "f_status", "f_abertura", "f_rua", "f_busca",
+    "f_raio", "f_ordem", "f_grupo", "f_porte",
+    "f_natureza", "f_idade", "f_capital", "f_atividade",
+]
+
+# Defaults reais de cada widget de filtro: e o valor com que o widget
+# nasce quando a chave nao existe (primeira opcao do selectbox, texto
+# vazio). limpar_filtros atribui estes valores explicitamente nas
+# chaves da NOVA geracao, antes de qualquer widget ser desenhado.
+DEFAULTS_WIDGET_FILTRO = {
+    "f_bairro": "Todos",
+    "f_status": "Todos",
+    "f_abertura": "Todas as Datas",
+    "f_rua": "",
+    "f_busca": "",
+    "f_raio": "Desativado",
+    "f_ordem": "Maior Prioridade Torozin",
+    "f_grupo": "Todas as empresas",
+    "f_porte": "Todas",
+    "f_natureza": "Todas",
+    "f_idade": "Todas",
+    "f_capital": "Todas",
+    "f_atividade": "Todas",
+    # f_municipio nao entra: o default dele e a primeira opcao da lista
+    # dinamica (Rio de Janeiro, a maior cidade), que so existe na hora
+    # de desenhar. Sem chave na sessao, o selectbox nasce nela sozinho.
+}
+
+
+def _fk(nome):
+    """Chave de sessao (com geracao) de um widget de filtro."""
+    return f"{nome}__g{st.session_state.get('filtros_gen', 0)}"
+
+
+def _ler_filtro(nome, padrao=None):
+    if nome in CHAVES_WIDGET_FILTRO:
+        return st.session_state.get(_fk(nome), padrao)
+    return st.session_state.get(nome, padrao)
+
+
+def _definir_filtro(nome, valor):
+    if nome in CHAVES_WIDGET_FILTRO:
+        st.session_state[_fk(nome)] = valor
+    else:
+        st.session_state[nome] = valor
+
+
+def _remover_filtro(nome):
+    if nome in CHAVES_WIDGET_FILTRO:
+        st.session_state.pop(_fk(nome), None)
+    st.session_state.pop(nome, None)
+
 
 def limpar_filtros():
-    for chave in CHAVES_FILTRO_FILA:
-        st.session_state.pop(chave, None)
-    # Recem-abertas volta explicitamente para o padrao: so remover a
-    # chave nem sempre redesenha o selectbox, e o filtro de 90 dias
-    # seguia ativo zerando os modelos rapidos de segmento.
-    st.session_state["f_abertura"] = "Todas as Datas"
+    # Callback do botao (roda ANTES de qualquer widget do rerun).
+    # Reset robusto, em tres camadas:
+    # 1) Nova geracao: todos os widgets de filtro renascem com chave
+    #    nova, sem valor herdado. So dar pop() nas chaves antigas nao
+    #    bastava: o Streamlit redesenhava selectbox e text_input com o
+    #    valor anterior (foi o que manteve "Recem-Abertas: Ultimos 90
+    #    dias" ativo e os textos preenchidos apos limpar).
+    # 2) Defaults explicitos ja gravados nas chaves da nova geracao,
+    #    para nenhum campo depender de inferencia do Streamlit:
+    #    texto livre nasce VAZIO, select nasce na opcao padrao.
+    # 3) Estado logico zerado: flags desligadas, modelo removido,
+    #    mapa/ponto/bounds limpos, pagina 1.
+    st.session_state["filtros_gen"] = int(st.session_state.get("filtros_gen", 0)) + 1
+    for _chave_sessao in list(st.session_state.keys()):
+        if "__g" in _chave_sessao and _chave_sessao.rsplit("__g", 1)[-1].isdigit():
+            # Apaga as chaves de widget de todas as geracoes antigas,
+            # para a sessao nao acumular lixo a cada limpeza.
+            st.session_state.pop(_chave_sessao, None)
+    for _nome, _padrao in DEFAULTS_WIDGET_FILTRO.items():
+        st.session_state[_fk(_nome)] = _padrao
+    st.session_state["f_celular"] = False
+    st.session_state["f_socio"] = False
+    st.session_state["f_prioridade_a"] = False
+    st.session_state.pop("termo_segmento", None)
     st.session_state.pop("modelo_cnae_codigos", None)
     st.session_state.pop("modelo_nome", None)
+    st.session_state.pop("modelo_busca_ampliada", None)
+    st.session_state.pop("modelo_sem_celular", None)
     st.session_state.pop("fila_retorno_snapshot", None)
+    st.session_state.pop("ultimo_filtro", None)
+    st.session_state.pop("ultimo_cnpj_sincronizado", None)
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
     st.session_state["mapa_viewport"] = None
@@ -1697,11 +1782,11 @@ def atender_lead_da_fila(cnpj_lead: str):
     # sobrescrito pelo filtro ja estreitado neste lead.
     if "fila_retorno_snapshot" not in st.session_state:
         st.session_state["fila_retorno_snapshot"] = {
-            chave: st.session_state[chave]
+            chave: _ler_filtro(chave)
             for chave in CHAVES_FILTRO_FILA
-            if chave in st.session_state
+            if _ler_filtro(chave) is not None
         }
-    st.session_state["f_busca"] = cnpj_lead
+    _definir_filtro("f_busca", cnpj_lead)
     st.session_state["ponto_clicado"] = None
     st.session_state["mapa_bounds_filtro"] = None
     st.session_state["pagina_leads"] = 1
@@ -1716,8 +1801,9 @@ def voltar_para_fila():
     if snapshot is None:
         return
     for chave in CHAVES_FILTRO_FILA:
-        st.session_state.pop(chave, None)
-    st.session_state.update(snapshot)
+        _remover_filtro(chave)
+    for chave, valor in snapshot.items():
+        _definir_filtro(chave, valor)
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
     st.session_state["mapa_bounds_filtro"] = None
@@ -1943,10 +2029,10 @@ def aplicar_modelo_busca(termo=None, abertura="Todas as Datas", nome_modelo=None
     # (clinicas, material, oficinas e pet retornavam 0 leads).
     for _chave in CHAVES_FILTRO_FILA:
         if _chave != "f_municipio":
-            st.session_state.pop(_chave, None)
+            _remover_filtro(_chave)
     st.session_state.pop("modelo_cnae_codigos", None)
     st.session_state.pop("modelo_nome", None)
-    st.session_state["f_abertura"] = abertura
+    _definir_filtro("f_abertura", abertura)
     if termo:
         st.session_state["termo_segmento"] = termo
     if codigos:
@@ -1985,12 +2071,12 @@ with st.container(border=True):
     with col1:
         municipios_qtd = listar_municipios()
         opcoes_cidades = [f"{c} ({q:,})".replace(",", ".") for c, q in municipios_qtd]
-        cidade_label = st.selectbox("Município", options=opcoes_cidades, key="f_municipio")
+        cidade_label = st.selectbox("Município", options=opcoes_cidades, key=_fk("f_municipio"))
         cidade_selecionada = cidade_label.rsplit(" (", 1)[0]
     with col2:
         bairros_qtd = listar_bairros(cidade_selecionada)
         opcoes_bairros = ["Todos"] + [f"{b} ({q:,})".replace(",", ".") for b, q in bairros_qtd]
-        bairro_label = st.selectbox("Bairro", options=opcoes_bairros, key="f_bairro")
+        bairro_label = st.selectbox("Bairro", options=opcoes_bairros, key=_fk("f_bairro"))
         bairro_selecionado = bairro_label.rsplit(" (", 1)[0] if bairro_label != "Todos" else "Todos"
     with col_st:
         filtro_contato = st.selectbox(
@@ -1999,7 +2085,7 @@ with st.container(border=True):
                 "Apenas Não Contatados",
                 "Retornos Pendentes (Hoje/Atrasados)",
                 "Apenas Já Contatados"
-            ], key="f_status"
+            ], key=_fk("f_status")
         )
     with col_rec:
         filtro_abertura = st.selectbox(
@@ -2010,19 +2096,19 @@ with st.container(border=True):
                 "Últimos 90 dias",
                 "Últimos 6 meses",
                 "Abertas este ano"
-            ], key="f_abertura"
+            ], key=_fk("f_abertura")
         )
 
     col_rua, col_busca = st.columns(2)
     with col_rua:
         busca_logradouro = st.text_input(
             "Filtrar por Rua / Logradouro (ex.: Felipe Cardoso, Av Brasil)",
-            placeholder="Digite o nome da rua para atuação em campo...", key="f_rua"
+            placeholder="Digite o nome da rua para atuação em campo...", key=_fk("f_rua")
         ).strip()
     with col_busca:
         busca_texto = st.text_input(
             "Busca Rápida (Empresa, Sócio ou CNPJ)",
-            placeholder="Digite nome, sócio ou número de CNPJ...", key="f_busca"
+            placeholder="Digite nome, sócio ou número de CNPJ...", key=_fk("f_busca")
         ).strip()
 
     col_chk1, col_chk2, col_chk3 = st.columns(3)
@@ -2049,19 +2135,19 @@ with st.container(border=True):
     col_raio, col_ord = st.columns(2)
     with col_raio:
         raio_km_label = st.selectbox(
-            "Perto de Mim (Raio)", options=["Desativado", "0.5 km (500m)", "1 km", "2 km", "5 km", "10 km"], key="f_raio"
+            "Perto de Mim (Raio)", options=["Desativado", "0.5 km (500m)", "1 km", "2 km", "5 km", "10 km"], key=_fk("f_raio")
         )
     with col_ord:
         ordenacao_escolhida = st.selectbox(
             "Ordenar lista por",
             options=["Maior Prioridade Torozin", "Endereço / Rua (A-Z)", "Mais Recentes Primeiro", "Mais Próximos (GPS)"],
-            key="f_ordem",
+            key=_fk("f_ordem"),
         )
 
     atividade_selecionada = st.selectbox(
         "Segmento / Atividade Principal (CNAE)",
         ["Todas"] + listar_opcoes_distintas("atividade_principal", cidade_selecionada, bairro_selecionado),
-        key="f_atividade",
+        key=_fk("f_atividade"),
     )
     st.button("Limpar filtros", key="btn_limpar_filtros", on_click=limpar_filtros)
     with st.expander("Minha carteira e alertas", expanded=False):
@@ -2191,25 +2277,25 @@ with st.container(border=True):
                     "Grupo Econômico (Matriz / Filiais - Raiz CNPJ)",
                     "Sócio-Administrador com 2+ Empresas (Multi-CNPJ)",
                     "Ambos (Raiz CNPJ ou Sócio Multi-CNPJ)"
-                ], key="f_grupo"
+                ], key=_fk("f_grupo")
             )
         with col3:
             classificacao_selecionada = st.selectbox(
-                "Porte / Regime", options=["Todas"] + listar_opcoes_distintas("classificacao", cidade_selecionada, bairro_selecionado), key="f_porte"
+                "Porte / Regime", options=["Todas"] + listar_opcoes_distintas("classificacao", cidade_selecionada, bairro_selecionado), key=_fk("f_porte")
             )
         with col4:
             natureza_selecionada = st.selectbox(
-                "Natureza Jurídica", options=["Todas"] + listar_opcoes_distintas("natureza_juridica", cidade_selecionada, bairro_selecionado), key="f_natureza"
+                "Natureza Jurídica", options=["Todas"] + listar_opcoes_distintas("natureza_juridica", cidade_selecionada, bairro_selecionado), key=_fk("f_natureza")
             )
 
         col5, col6, col7 = st.columns(3)
         with col5:
             idade_selecionada = st.selectbox(
-                "Idade da Empresa", options=["Todas"] + listar_opcoes_distintas("faixa_idade", cidade_selecionada, bairro_selecionado), key="f_idade"
+                "Idade da Empresa", options=["Todas"] + listar_opcoes_distintas("faixa_idade", cidade_selecionada, bairro_selecionado), key=_fk("f_idade")
             )
         with col6:
             capital_selecionado = st.selectbox(
-                "Faixa de Capital Social", options=["Todas"] + listar_opcoes_distintas("faixa_capital", cidade_selecionada, bairro_selecionado), key="f_capital"
+                "Faixa de Capital Social", options=["Todas"] + listar_opcoes_distintas("faixa_capital", cidade_selecionada, bairro_selecionado), key=_fk("f_capital")
             )
         with col7:
             st.caption("Segmento/CNAE ficou nos filtros principais, acima.")
@@ -2634,7 +2720,7 @@ with aba_mapa:
         mapa,
         use_container_width=True,
         height=520,
-        key="mapa_leads_folium",
+        key=f"mapa_leads_folium__g{st.session_state.get('filtros_gen', 0)}",
         returned_objects=["last_object_clicked"]
     )
 
