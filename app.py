@@ -1515,11 +1515,10 @@ MENSAGEM_WPP_PADRAO = "Olá {socio}, tudo bem? Gostaria de falar com o responsá
 # tambem e gravado via salvar_config_wpp no primeiro login dele sem
 # mensagem salva, se a tabela ja existir.
 MENSAGEM_WPP_CONTADORES = (
-    "Olá {socio}, tudo bem? Toda semana abrem empresas novas em {bairro} e a maioria ainda não escolheu um contador. "
-    "Quem chega primeiro, fecha o contrato. No Torozin você encontra essas empresas por bairro, com CNPJ, telefone e WhatsApp prontos para abordar, "
-    "numa base com mais de 1 milhão de empresas do RJ. Dá para montar sua lista em minutos e falar direto com o dono, com mensagem personalizável para o seu escritório. "
-    "Quer testar grátis por 7 dias, sem cartão? Depois continua a partir de R$ 29,90 por mês. "
-    "Posso montar agora uma amostra de empresas novas em {bairro} para você ver?"
+    "Fala {socio}, tudo bem? Sou o Erick, do Torozin. Com a reforma tributária virando em 2027, muita empresa aí de {bairro} vai precisar revisar regime, nota e preço, "
+    "e quem orientar esse cliente primeiro sai na frente. No Torozin você encontra essas empresas por bairro, com WhatsApp do sócio, pra abordar antes da concorrência. "
+    "Quer testar 7 dias grátis, sem cartão, na {empresa}? "
+    "E pra te ajudar nessa conversa, vou te enviar um material informativo sobre a reforma tributária que preparamos na plataforma, pra você encaminhar pros seus clientes."
 )
 if "config_wpp" not in st.session_state:
     _template_inicial = MENSAGEM_WPP_PADRAO

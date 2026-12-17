@@ -578,7 +578,8 @@ def obter_config_wpp(user_id: str) -> dict | None:
                     "template": dados["template"],
                 }
         return None
-    except Exception:
+    except Exception as _e:
+        print(f"[config_wpp] obter falhou: {_e}")
         return None
 
 
@@ -597,8 +598,8 @@ def salvar_config_wpp(user_id: str, config: dict) -> bool:
             on_conflict="user_id",
         ).execute()
         return True
-    except Exception:
-        pass
+    except Exception as _e:
+        print(f"[config_wpp] salvar upsert falhou: {_e}")
     # Fallback para ambientes sem upsert por conflito: apaga e insere.
     try:
         supabase = get_supabase()
