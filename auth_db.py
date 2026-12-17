@@ -548,6 +548,69 @@ def limpar_cnpjs_excluidos(user_id: str) -> bool:
     return salvar_cnpjs_excluidos(user_id, [])
 
 
+# ==============================================================================
+# PERSISTENCIA POR USUARIO: MENSAGEM PADRAO DO WHATSAPP
+# Tabela config_wpp (SQL em supabase_tabelas.sql): uma linha por usuario,
+# dados = {"habilitado": bool, "template": str}. Peso desprezivel: o texto
+# tem poucas centenas de caracteres (menos de 1 KB por usuario), uma unica
+# leitura no login e uma unica gravacao ao clicar em Aplicar. Nao toca no
+# parquet nem nas consultas DuckDB.
+# Fallback gracioso igual ao dos alertas: tabela ausente ou erro retorna
+# None/False e o app segue com a mensagem apenas na sessao.
+# ==============================================================================
+
+def obter_config_wpp(user_id: str) -> dict | None:
+    """Retorna {"habilitado": bool, "template": str} salvo, ou None."""
+    try:
+        supabase = get_supabase()
+        res = (
+            supabase.table("config_wpp")
+            .select("dados")
+            .eq("user_id", user_id)
+            .limit(1)
+            .execute()
+        )
+        for linha in res.data or []:
+            dados = linha.get("dados")
+            if isinstance(dados, dict) and isinstance(dados.get("template"), str):
+                return {
+                    "habilitado": bool(dados.get("habilitado", True)),
+                    "template": dados["template"],
+                }
+        return None
+    except Exception:
+        return None
+
+
+def salvar_config_wpp(user_id: str, config: dict) -> bool:
+    """Grava (upsert por user_id) a mensagem padrao. False se indisponivel."""
+    dados = {
+        "habilitado": bool((config or {}).get("habilitado", True)),
+        "template": str((config or {}).get("template", "")).strip(),
+    }
+    if not dados["template"]:
+        return False
+    try:
+        supabase = get_supabase()
+        supabase.table("config_wpp").upsert(
+            {"user_id": user_id, "dados": dados},
+            on_conflict="user_id",
+        ).execute()
+        return True
+    except Exception:
+        pass
+    # Fallback para ambientes sem upsert por conflito: apaga e insere.
+    try:
+        supabase = get_supabase()
+        supabase.table("config_wpp").delete().eq("user_id", user_id).execute()
+        supabase.table("config_wpp").insert(
+            {"user_id": user_id, "dados": dados}
+        ).execute()
+        return True
+    except Exception:
+        return False
+
+
 def restaurar_sessao(refresh_token: str):
     """Renova a sessao pelo refresh token do cookie (7 dias)."""
     if not refresh_token:

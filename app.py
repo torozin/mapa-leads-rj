@@ -38,6 +38,8 @@ from auth_db import (
     listar_cnpjs_excluidos,
     salvar_cnpjs_excluidos,
     limpar_cnpjs_excluidos,
+    obter_config_wpp,
+    salvar_config_wpp,
 )
 from pagamentos_gateway import (
     VALOR_CHEIO_PRO,
@@ -1237,6 +1239,10 @@ if st.session_state.get("persistencia_user_id") != user_id_atual:
     _excluidos_salvos = listar_cnpjs_excluidos(user_id_atual)
     if _excluidos_salvos is not None:
         st.session_state["cnpjs_excluidos"] = _excluidos_salvos
+    # Mensagem padrao do WhatsApp salva na conta (leitura unica no login).
+    _config_wpp_salva = obter_config_wpp(user_id_atual)
+    if _config_wpp_salva is not None:
+        st.session_state["config_wpp"] = _config_wpp_salva
     st.session_state["persistencia_user_id"] = user_id_atual
 
 col_titulo, col_plano, col_sair = st.columns([4.2, 2.3, 1])
@@ -1270,7 +1276,7 @@ with col_sair:
         st.session_state.pop("_cookie_token_tentado", None)
         if "df_tarefas_cache" in st.session_state:
             del st.session_state["df_tarefas_cache"]
-        for _chave_sessao in ("alertas_busca", "cnpjs_excluidos", "persistencia_user_id"):
+        for _chave_sessao in ("alertas_busca", "cnpjs_excluidos", "persistencia_user_id", "config_wpp"):
             st.session_state.pop(_chave_sessao, None)
         st.rerun()
 
@@ -1500,10 +1506,32 @@ def salvar_contato_usuario(cnpj: str, empresa: str, status: str, data_retorno_st
 
 df_contatos = carregar_tarefas_df()
 
-# --- CONFIGURAÇÃO DE MENSAGEM PADRÃO DO WHATSAPP (POR SESSÃO DE USUÁRIO) ---
+# --- CONFIGURAÇÃO DE MENSAGEM PADRÃO DO WHATSAPP (POR USUÁRIO) ---
+# Persistida na conta (tabela config_wpp, leitura no login acima). Se a
+# tabela ainda nao existir ou nao houver mensagem salva, vale a sessao.
 MENSAGEM_WPP_PADRAO = "Olá {socio}, tudo bem? Gostaria de falar com o responsável pela empresa {empresa}."
+# Texto atrativo para prospectar contadores, usado como mensagem da conta
+# do Erick (primeiro cliente). A semente definitiva esta no SQL; aqui ele
+# tambem e gravado via salvar_config_wpp no primeiro login dele sem
+# mensagem salva, se a tabela ja existir.
+MENSAGEM_WPP_CONTADORES = (
+    "Olá {socio}, tudo bem? Toda semana abrem empresas novas em {bairro} e a maioria ainda não escolheu um contador. "
+    "Quem chega primeiro, fecha o contrato. No Torozin você encontra essas empresas por bairro, com CNPJ, telefone e WhatsApp prontos para abordar, "
+    "numa base com mais de 1 milhão de empresas do RJ. Dá para montar sua lista em minutos e falar direto com o dono, com mensagem personalizável para o seu escritório. "
+    "Quer testar grátis por 7 dias, sem cartão? Depois continua a partir de R$ 29,90 por mês. "
+    "Posso montar agora uma amostra de empresas novas em {bairro} para você ver?"
+)
 if "config_wpp" not in st.session_state:
-    st.session_state["config_wpp"] = {"habilitado": True, "template": MENSAGEM_WPP_PADRAO}
+    _template_inicial = MENSAGEM_WPP_PADRAO
+    if str(usuario.get("email") or "").strip().lower() == "derladie@gmail.com":
+        _config_erick = {"habilitado": True, "template": MENSAGEM_WPP_CONTADORES}
+        if salvar_config_wpp(user_id_atual, _config_erick):
+            st.session_state["config_wpp"] = _config_erick
+        else:
+            # Tabela ainda nao criada: ao menos a sessao dele ja usa o texto.
+            _template_inicial = MENSAGEM_WPP_CONTADORES
+    if "config_wpp" not in st.session_state:
+        st.session_state["config_wpp"] = {"habilitado": True, "template": _template_inicial}
 config_wpp = st.session_state["config_wpp"]
 
 
@@ -3194,7 +3222,7 @@ with aba_operacao:
 # ==============================================================================
 with aba_whatsapp:
     st.subheader("Mensagem de abordagem")
-    st.caption("Defina o texto padrão que será preenchido automaticamente ao clicar no botão WhatsApp do atendimento.")
+    st.caption("Defina o texto padrão que será preenchido automaticamente ao clicar no botão WhatsApp do atendimento. Ele fica salvo na sua conta e volta no próximo login.")
 
     with st.container(border=True):
         wpp_habilitado_ui = st.toggle(
@@ -3230,11 +3258,15 @@ with aba_whatsapp:
             st.warning("Função desabilitada: ao clicar em WhatsApp, a conversa abrirá sem texto preenchido.")
 
         if st.button("Aplicar Mensagem do WhatsApp", icon=":material/save:", use_container_width=True):
-            st.session_state["config_wpp"] = {
+            _nova_config_wpp = {
                 "habilitado": bool(wpp_habilitado_ui),
                 "template": str(wpp_template_ui).strip()
             }
-            st.success("Mensagem padrão atualizada para a sua sessão!")
+            st.session_state["config_wpp"] = _nova_config_wpp
+            if salvar_config_wpp(user_id_atual, _nova_config_wpp):
+                st.success("Mensagem padrão salva na sua conta! Ela volta automaticamente no próximo login.")
+            else:
+                st.success("Mensagem padrão atualizada para a sua sessão! (A gravação na conta está indisponível no momento.)")
             st.rerun()
 
 # ==============================================================================
