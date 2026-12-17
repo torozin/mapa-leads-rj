@@ -1364,6 +1364,67 @@ if not os.path.exists(ARQUIVO_PARQUET):
         st.stop()
 
 # ==============================================================================
+# 3.1 COMPATIBILIDADE DE SCHEMA DA BASE PARQUET
+# ==============================================================================
+# A base antiga e a base nova (carga de 16/12) tem colunas diferentes:
+#   antiga: telefone_contato (unico), sem cnae_principal, capital_social
+#           em texto brasileiro ("R$ 10.000,00").
+#   nova:   telefone_1_formatado e telefone_2_formatado separados,
+#           cnae_principal (codigo de 7 digitos), capital_valor numerico,
+#           e colunas extras que o app nao usa (razao_social, email, uf,
+#           cep, geo_nivel).
+# Em vez de espalhar condicionais pelas consultas, o app detecta as
+# colunas reais do parquet uma vez e monta expressoes SQL equivalentes.
+# Assim nenhuma consulta cita coluna que nao existe na base carregada
+# (foi a falta de telefone_contato na base nova que quebrou a lista de
+# leads com BinderException) e a base antiga continua funcionando.
+def _colunas_do_parquet():
+    try:
+        with duckdb.connect(database=":memory:") as _con_schema:
+            _linhas = _con_schema.execute(
+                f"DESCRIBE SELECT * FROM '{ARQUIVO_PARQUET}'"
+            ).fetchall()
+        return {str(_r[0]).lower() for _r in _linhas}
+    except Exception:
+        return set()
+
+
+COLUNAS_PARQUET = _colunas_do_parquet()
+TEM_CNAE_PRINCIPAL = "cnae_principal" in COLUNAS_PARQUET
+
+if "telefone_contato" in COLUNAS_PARQUET:
+    EXPR_TELEFONE_CONTATO = "CAST(telefone_contato AS VARCHAR)"
+elif "telefone_1_formatado" in COLUNAS_PARQUET and "telefone_2_formatado" in COLUNAS_PARQUET:
+    # Telefone de contato derivado: o primeiro formatado nao vazio,
+    # caindo para o segundo quando o primeiro esta vazio ou nulo.
+    EXPR_TELEFONE_CONTATO = (
+        "COALESCE(NULLIF(TRIM(CAST(telefone_1_formatado AS VARCHAR)), ''), "
+        "CAST(telefone_2_formatado AS VARCHAR))"
+    )
+elif "telefone_1_formatado" in COLUNAS_PARQUET:
+    EXPR_TELEFONE_CONTATO = "CAST(telefone_1_formatado AS VARCHAR)"
+elif "telefone_2_formatado" in COLUNAS_PARQUET:
+    EXPR_TELEFONE_CONTATO = "CAST(telefone_2_formatado AS VARCHAR)"
+else:
+    EXPR_TELEFONE_CONTATO = "CAST(NULL AS VARCHAR)"
+
+if TEM_CNAE_PRINCIPAL:
+    EXPR_CNAE_CODIGO = "CAST(cnae_principal AS VARCHAR)"
+else:
+    # Base antiga sem a coluna: o codigo so aparece embutido no texto
+    # "CNAE 1234567" das atividades que a tabela CNAE nao resolveu.
+    EXPR_CNAE_CODIGO = (
+        "regexp_extract(coalesce(atividade_principal, ''), 'CNAE ([0-9]{7})', 1)"
+    )
+
+# Capital numerico direto na base nova; na antiga, o score continua
+# interpretando o texto de capital_social como sempre fez.
+EXPR_CAPITAL_VALOR = (
+    "COALESCE(TRY_CAST(capital_valor AS DOUBLE), 0.0)"
+    if "capital_valor" in COLUNAS_PARQUET else None
+)
+
+# ==============================================================================
 # 4. CONTROLE DE TAREFAS ISOLADO POR USUÁRIO (SUPABASE)
 # ==============================================================================
 COLUNAS_CONTATOS = ["cnpj", "empresa", "status", "data_retorno", "observacao", "data_contato"]
@@ -1609,6 +1670,8 @@ def limpar_filtros():
     # chave nem sempre redesenha o selectbox, e o filtro de 90 dias
     # seguia ativo zerando os modelos rapidos de segmento.
     st.session_state["f_abertura"] = "Todas as Datas"
+    st.session_state.pop("modelo_cnae_codigos", None)
+    st.session_state.pop("modelo_nome", None)
     st.session_state.pop("fila_retorno_snapshot", None)
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
@@ -1690,6 +1753,16 @@ MODELOS_BUSCA = {
         "praticas integrativas"
     ),
     "Beleza e estética": "cabeleireir|beleza|estetica|manicure",
+    "Material de construção": (
+        "materiais de construcao|material de construcao|ferragens|"
+        "materiais hidraulicos|material eletrico|tintas e materiais|"
+        "madeira e artefatos"
+    ),
+    "Oficinas e autopeças": (
+        "manutencao e reparacao|reparacao mecanica|veiculos automotores|"
+        "lanternagem|borracharia|alinhamento e balanceamento|"
+        "pecas e acessorios|autopecas|oficina"
+    ),
     "Pet shops e veterinárias": (
         "veterinari|animais de estimacao|animais vivos|pet shop|"
         "alimentos para animais"
@@ -1770,7 +1843,99 @@ def condicao_segmento(termos, usar_tokens_reserva=False):
     return fragmento, parametros
 
 
-def aplicar_modelo_busca(termo=None, abertura="Todas as Datas", nome_modelo=None):
+# --- MODELOS POR CODIGO CNAE (Material e Oficinas) ---
+# Material de construcao e Oficinas voltaram 0 por descricao: as
+# descricoes oficiais desses CNAEs nao trazem as palavras do modelo.
+# Com a coluna cnae_principal na base nova, esses dois modelos filtram
+# pelo CODIGO (lista oficial de subclasses CNAE 2.0 abaixo), com a
+# busca por descricao como reserva automatica (OR entre as duas).
+# CNAE_DESCRICOES guarda a descricao oficial de cada codigo usado,
+# para referencia e para a reserva por texto quando a base nao tem a
+# coluna de codigo.
+CNAE_DESCRICOES = {
+    # Material de construcao: varejo
+    "4741500": "Comércio varejista de tintas e materiais para pintura",
+    "4742300": "Comércio varejista de vidros",
+    "4743100": "Comércio varejista de ferragens e ferramentas",
+    "4744001": "Comércio varejista de madeiras e artefatos",
+    "4744002": "Comércio varejista de materiais hidráulicos",
+    "4744003": "Comércio varejista de cal, areia, pedra britada, tijolos e telhas",
+    "4744004": "Comércio varejista de cal, areia, pedra britada, tijolos e telhas (outro)",
+    "4744005": "Comércio varejista de materiais de construção não especificados anteriormente",
+    "4744006": "Comércio varejista de pedras para revestimento",
+    "4744099": "Comércio varejista de materiais de construção em geral",
+    # Material de construcao: atacado
+    "4671100": "Comércio atacadista de madeira e produtos derivados",
+    "4672900": "Comércio atacadista de ferragens e ferramentas",
+    "4673700": "Comércio atacadista de materiais hidráulicos",
+    "4674500": "Comércio atacadista de cimento",
+    "4679601": "Comércio atacadista de materiais de construção em geral",
+    # Oficinas e autopecas: servicos em veiculos
+    "4520001": "Serviços de manutenção e reparação mecânica de veículos automotores",
+    "4520002": "Serviços de lanternagem ou funilaria e pintura de veículos automotores",
+    "4520003": "Serviços de manutenção e reparação elétrica de veículos automotores",
+    "4520004": "Serviços de alinhamento e balanceamento de veículos automotores",
+    "4520005": "Serviços de lavagem, lubrificação e polimento de veículos automotores",
+    "4520006": "Serviços de borracharia para veículos automotores",
+    "4520007": "Serviços de instalação, manutenção e reparação de acessórios para veículos automotores",
+    "4520008": "Serviços de capotaria",
+    # Oficinas e autopecas: pecas e pneus
+    "4530701": "Comércio por atacado de peças e acessórios novos para veículos automotores",
+    "4530702": "Comércio por atacado de peças e acessórios usados para veículos automotores",
+    "4530703": "Comércio a varejo de peças e acessórios novos para veículos automotores",
+    "4530704": "Comércio a varejo de peças e acessórios usados para veículos automotores",
+    "4530705": "Comércio a varejo de pneumáticos e câmaras de ar",
+    "4530706": "Representantes comerciais e agentes do comércio de peças e acessórios para veículos automotores",
+    "4543900": "Manutenção e reparação de motocicletas",
+    "2950600": "Recondicionamento e recuperação de motores para veículos automotores",
+}
+
+MODELOS_CNAE = {
+    "Material de construção": [
+        "4741500", "4742300", "4743100", "4744001", "4744002", "4744003",
+        "4744004", "4744005", "4744006", "4744099",
+        "4671100", "4672900", "4673700", "4674500", "4679601",
+    ],
+    "Oficinas e autopeças": [
+        "4520001", "4520002", "4520003", "4520004", "4520005", "4520006",
+        "4520007", "4520008",
+        "4530701", "4530702", "4530703", "4530704", "4530705", "4530706",
+        "4543900", "2950600",
+    ],
+}
+
+
+def condicao_segmento_cnae(codigos):
+    # Condicao por codigo CNAE usando a expressao compativel de schema
+    # (coluna cnae_principal na base nova, codigo embutido no texto na
+    # antiga). Devolve (fragmento, parametros) ou (None, []).
+    codigos = [str(c).strip() for c in (codigos or []) if str(c).strip()]
+    if not codigos:
+        return None, []
+    marcadores = ", ".join(["?"] * len(codigos))
+    return f"({EXPR_CNAE_CODIGO} IN ({marcadores}))", codigos
+
+
+def condicao_modelo_busca(termos, codigos=None):
+    # Condicao completa de um modelo rapido: codigo CNAE OU descricao,
+    # o que existir. Modelos sem codigos usam so a descricao, como antes.
+    fragmentos, parametros = [], []
+    _frag_cod, _pars_cod = condicao_segmento_cnae(codigos)
+    if _frag_cod:
+        fragmentos.append(_frag_cod)
+        parametros.extend(_pars_cod)
+    _frag_txt, _pars_txt = condicao_segmento(termos or [])
+    if _frag_txt:
+        fragmentos.append(_frag_txt)
+        parametros.extend(_pars_txt)
+    if not fragmentos:
+        return None, []
+    if len(fragmentos) == 1:
+        return fragmentos[0], parametros
+    return "(" + " OR ".join(fragmentos) + ")", parametros
+
+
+def aplicar_modelo_busca(termo=None, abertura="Todas as Datas", nome_modelo=None, codigos=None):
     # Modelo rapido comeca do zero nos filtros restritivos, mantendo so
     # o municipio. Sem isso, um recem-abertas de 90 dias, um CNAE exato,
     # um bairro ou uma Prioridade A de uma busca anterior continuavam
@@ -1779,9 +1944,15 @@ def aplicar_modelo_busca(termo=None, abertura="Todas as Datas", nome_modelo=None
     for _chave in CHAVES_FILTRO_FILA:
         if _chave != "f_municipio":
             st.session_state.pop(_chave, None)
+    st.session_state.pop("modelo_cnae_codigos", None)
+    st.session_state.pop("modelo_nome", None)
     st.session_state["f_abertura"] = abertura
     if termo:
         st.session_state["termo_segmento"] = termo
+    if codigos:
+        st.session_state["modelo_cnae_codigos"] = list(codigos)
+    if nome_modelo:
+        st.session_state["modelo_nome"] = nome_modelo
     st.session_state["f_celular"] = True
     st.session_state["pagina_leads"] = 1
     st.session_state["ponto_clicado"] = None
@@ -1793,12 +1964,15 @@ st.caption("Comece por um modelo rápido (depois ajuste bairro e filtros):")
 _cols_modelos = st.columns(len(MODELOS_BUSCA) + 1)
 for _i, (_nome_modelo, _termo_modelo) in enumerate(MODELOS_BUSCA.items()):
     if _cols_modelos[_i].button(_nome_modelo, key=f"modelo_{_i}", use_container_width=True):
-        aplicar_modelo_busca(termo=_termo_modelo, nome_modelo=_nome_modelo)
+        aplicar_modelo_busca(termo=_termo_modelo, nome_modelo=_nome_modelo, codigos=MODELOS_CNAE.get(_nome_modelo))
 if _cols_modelos[-1].button("Recém-abertas (90 dias)", key="modelo_recentes", use_container_width=True):
     aplicar_modelo_busca(abertura="Últimos 90 dias")
 if st.session_state.get("termo_segmento"):
     _c_termo, _c_limpar_termo = st.columns([4, 1])
-    _c_termo.info(f"Modelo rápido ativo: {st.session_state['termo_segmento'].replace('|', ', ')}.")
+    if st.session_state.get("modelo_cnae_codigos"):
+        _c_termo.info(f"Modelo rápido ativo: {st.session_state.get('modelo_nome') or 'segmento'} (por código CNAE).")
+    else:
+        _c_termo.info(f"Modelo rápido ativo: {st.session_state['termo_segmento'].replace('|', ', ')}.")
     if _c_limpar_termo.button("Remover modelo", key="remover_modelo"):
         st.session_state.pop("termo_segmento", None)
         st.session_state.pop("modelo_cnae_codigos", None)
@@ -1922,7 +2096,8 @@ with st.container(border=True):
         if st.button("Salvar alerta desta busca", key="salvar_alerta"):
             _alertas = st.session_state.setdefault("alertas_busca", [])
             _novo = {"cidade": cidade_selecionada, "bairro": bairro_selecionado,
-                     "termo": st.session_state.get("termo_segmento", ""), "atividade": atividade_selecionada}
+                     "termo": st.session_state.get("termo_segmento", ""), "atividade": atividade_selecionada,
+                     "codigos": list(st.session_state.get("modelo_cnae_codigos") or [])}
             if _novo not in _alertas:
                 _alertas.append(_novo)
                 if salvar_alerta_busca(user_id_atual, _novo):
@@ -1936,9 +2111,11 @@ with st.container(border=True):
             _params_alerta = [_alerta["cidade"]]
             if _alerta["bairro"] != "Todos":
                 _cond_alerta.append("bairro = ?"); _params_alerta.append(_alerta["bairro"])
-            if _alerta.get("termo"):
-                _termos_alerta = _dividir_termos_modelo(_alerta["termo"])
-                _frag_alerta, _pars_alerta = condicao_segmento(_termos_alerta)
+            if _alerta.get("termo") or _alerta.get("codigos"):
+                _termos_alerta = _dividir_termos_modelo(_alerta.get("termo", ""))
+                _frag_alerta, _pars_alerta = condicao_modelo_busca(
+                    _termos_alerta, _alerta.get("codigos") or []
+                )
                 if _frag_alerta:
                     _cond_alerta.append(_frag_alerta)
                     _params_alerta.extend(_pars_alerta)
@@ -2051,6 +2228,8 @@ chave_filtro_atual = (
     filtro_abertura, somente_celular, somente_com_socio, raio_km_label,
     ordenacao_escolhida, filtro_grupo_economico, somente_prioridade_a,
     st.session_state.get("termo_segmento"),
+    tuple(st.session_state.get("modelo_cnae_codigos") or []),
+    st.session_state.get("modelo_nome"),
 )
 if st.session_state.get("ultimo_filtro") != chave_filtro_atual:
     st.session_state["ponto_clicado"] = None
@@ -2066,10 +2245,10 @@ params = [cidade_selecionada]
 _idx_cond_segmento = None
 _n_pars_segmento = 0
 _termos_modelo = []
-_codigos_modelo = []
-if st.session_state.get("termo_segmento"):
-    _termos_modelo = _dividir_termos_modelo(st.session_state["termo_segmento"])
-    _frag_segmento, _pars_segmento = condicao_segmento(_termos_modelo)
+_codigos_modelo = list(st.session_state.get("modelo_cnae_codigos") or [])
+if st.session_state.get("termo_segmento") or _codigos_modelo:
+    _termos_modelo = _dividir_termos_modelo(st.session_state.get("termo_segmento", ""))
+    _frag_segmento, _pars_segmento = condicao_modelo_busca(_termos_modelo, _codigos_modelo)
     if _frag_segmento:
         condicoes.append(_frag_segmento)
         params.extend(_pars_segmento)
@@ -2115,7 +2294,7 @@ if filtro_abertura != "Todas as Datas":
 
 _idx_cond_celular = None
 if somente_celular:
-    condicoes.append("REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%99999-9999%' AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%999999999%'")
+    condicoes.append(f"REGEXP_MATCHES(REGEXP_REPLACE({EXPR_TELEFONE_CONTATO}, '[^0-9]', '', 'g'), '^[0-9]{{2}}9[0-9]{{8}}$') AND {EXPR_TELEFONE_CONTATO} NOT LIKE '%99999-9999%' AND {EXPR_TELEFONE_CONTATO} NOT LIKE '%999999999%'")
     _idx_cond_celular = len(condicoes) - 1
 
 if somente_com_socio:
@@ -2207,10 +2386,23 @@ if raio_km_valor is not None:
 else:
     expr_distancia_km = "NULL"
 
-expr_score_sql = """
+if EXPR_CAPITAL_VALOR is not None:
+    _expr_capital_score = (
+        f"CASE WHEN {EXPR_CAPITAL_VALOR} >= 100000 THEN 8 "
+        f"WHEN {EXPR_CAPITAL_VALOR} >= 10000 THEN 5 "
+        f"WHEN {EXPR_CAPITAL_VALOR} > 0 THEN 2 ELSE 0 END"
+    )
+else:
+    _expr_capital_score = (
+        "CASE WHEN TRY_CAST(REPLACE(REPLACE(CAST(capital_social AS VARCHAR), '.', ''), ',', '.') AS DOUBLE) >= 100000 THEN 8 "
+        "WHEN TRY_CAST(REPLACE(REPLACE(CAST(capital_social AS VARCHAR), '.', ''), ',', '.') AS DOUBLE) >= 10000 THEN 5 "
+        "WHEN TRY_CAST(REPLACE(REPLACE(CAST(capital_social AS VARCHAR), '.', ''), ',', '.') AS DOUBLE) > 0 THEN 2 ELSE 0 END"
+    )
+
+expr_score_sql = f"""
     (
         -- Contato (40): celular valido + socio identificado
-        CASE WHEN REGEXP_MATCHES(REGEXP_REPLACE(CAST(telefone_contato AS VARCHAR), '[^0-9]', '', 'g'), '^[0-9]{2}9[0-9]{8}$') AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%99999-9999%' AND CAST(telefone_contato AS VARCHAR) NOT LIKE '%999999999%' THEN 25 ELSE 0 END +
+        CASE WHEN REGEXP_MATCHES(REGEXP_REPLACE({EXPR_TELEFONE_CONTATO}, '[^0-9]', '', 'g'), '^[0-9]{{2}}9[0-9]{{8}}$') AND {EXPR_TELEFONE_CONTATO} NOT LIKE '%99999-9999%' AND {EXPR_TELEFONE_CONTATO} NOT LIKE '%999999999%' THEN 25 ELSE 0 END +
         CASE WHEN socio_administrador IS NOT NULL AND TRIM(socio_administrador) != '' AND LOWER(socio_administrador) NOT LIKE '%não%' THEN 15 ELSE 0 END +
         -- Momento (25): recem-aberta pontua mais
         CASE
@@ -2226,12 +2418,7 @@ expr_score_sql = """
             WHEN classificacao ILIKE '%MEI%' THEN 5
             ELSE 8
         END +
-        CASE
-            WHEN TRY_CAST(REPLACE(REPLACE(CAST(capital_social AS VARCHAR), '.', ''), ',', '.') AS DOUBLE) >= 100000 THEN 8
-            WHEN TRY_CAST(REPLACE(REPLACE(CAST(capital_social AS VARCHAR), '.', ''), ',', '.') AS DOUBLE) >= 10000 THEN 5
-            WHEN TRY_CAST(REPLACE(REPLACE(CAST(capital_social AS VARCHAR), '.', ''), ',', '.') AS DOUBLE) > 0 THEN 2
-            ELSE 0
-        END +
+        {_expr_capital_score} +
         -- Confianca dos dados (15): endereco completo + georreferenciado
         CASE WHEN endereco IS NOT NULL AND LENGTH(TRIM(endereco)) > 12 THEN 8 ELSE 0 END +
         CASE WHEN latitude IS NOT NULL AND longitude IS NOT NULL THEN 7 ELSE 0 END
@@ -2537,7 +2724,7 @@ with aba_operacao:
             {expr_score_sql} AS score_pts,
             {expr_distancia_km} AS distancia_km,
             socio_administrador AS "Sócio-Administrador",
-            telefone_contato AS "Telefone",
+            {EXPR_TELEFONE_CONTATO} AS "Telefone",
             endereco AS "Endereço Completo",
             data_abertura AS "Abertura",
             atividade_principal AS "Atividade Principal",
@@ -2851,7 +3038,7 @@ with aba_operacao:
                         nome_exibicao AS "Empresa",
                         bairro AS "Bairro",
                         cidade AS "Município",
-                        telefone_contato AS "Telefone",
+                        {EXPR_TELEFONE_CONTATO} AS "Telefone",
                         classificacao AS "Porte"
                     FROM '{ARQUIVO_PARQUET}'
                     WHERE cnpj != ? AND ({' OR '.join(cond_grupo)})
@@ -2984,7 +3171,7 @@ with aba_relatorios:
                 nome_exibicao AS "Empresa",
                 {expr_score_sql} AS score_pts,
                 socio_administrador AS "Sócio",
-                telefone_contato AS "Telefone",
+                {EXPR_TELEFONE_CONTATO} AS "Telefone",
                 bairro AS "Bairro",
                 cidade AS "Município"
             FROM '{ARQUIVO_PARQUET}'
@@ -3094,7 +3281,7 @@ with aba_relatorios:
                         SELECT
                             cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Prioridade (0-100)",
                             socio_administrador AS "Sócio-Administrador",
-                            telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
+                            {EXPR_TELEFONE_CONTATO} AS "Telefone", atividade_principal AS "Atividade Principal",
                             classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
                             data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
                             bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
@@ -3127,7 +3314,7 @@ with aba_relatorios:
                         SELECT
                             cnpj AS "CNPJ", nome_exibicao AS "Empresa", {expr_score_sql} AS "Prioridade (0-100)",
                             socio_administrador AS "Sócio-Administrador",
-                            telefone_contato AS "Telefone", atividade_principal AS "Atividade Principal",
+                            {EXPR_TELEFONE_CONTATO} AS "Telefone", atividade_principal AS "Atividade Principal",
                             classificacao AS "Porte / Regime", natureza_juridica AS "Natureza Jurídica",
                             data_abertura AS "Data de Abertura", capital_social AS "Capital Social",
                             bairro AS "Bairro", cidade AS "Município", endereco AS "Endereço Completo"
