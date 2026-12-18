@@ -1376,6 +1376,7 @@ if not os.path.exists(ARQUIVO_PARQUET):
                 if HF_TOKEN:
                     req.add_header("Authorization", f"Bearer {HF_TOKEN}")
                 with urllib.request.urlopen(req, timeout=120) as resp, open(arquivo_tmp, "wb") as out_file:
+                    logger.info("Sync da base: HTTP %s", getattr(resp, "status", "?"))
                     tamanho_esperado = resp.headers.get("Content-Length")
                     tamanho_esperado = int(tamanho_esperado) if tamanho_esperado else None
                     while True:
@@ -1397,9 +1398,22 @@ if not os.path.exists(ARQUIVO_PARQUET):
                 os.replace(arquivo_tmp, ARQUIVO_PARQUET)
                 baixado = True
                 break
+            try:
+                _tam = os.path.getsize(arquivo_tmp)
+            except OSError:
+                _tam = -1
+            try:
+                with open(arquivo_tmp, "rb") as _f:
+                    _ini = _f.read(4)
+            except OSError:
+                _ini = b""
             logger.warning(
-                "Base baixada reprovada na validacao (tentativa %s de 3)",
+                "Base baixada reprovada na validacao (tentativa %s de 3): "
+                "esperado=%s obtido=%s inicio=%r",
                 _tentativa + 1,
+                tamanho_esperado,
+                _tam,
+                _ini,
             )
             _descartar_arquivo(arquivo_tmp)
             if _tentativa < 2:
