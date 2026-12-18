@@ -1,5 +1,7 @@
 import os
 import re
+import time
+import logging
 import unicodedata
 import io
 import gc
@@ -893,17 +895,26 @@ TERMO_ACEITE_SECOES = (
 )
 
 
+def _alternar_toggle_confirmacao(chave):
+    st.session_state[chave] = not bool(st.session_state.get(chave, False))
+
+
 def botao_toggle_confirmacao(chave, rotulo, padrao=False):
     # Botao toggle no lugar de st.checkbox: no celular real o toque na
     # caixinha do checkbox nao marca. Botao de largura total, com o
-    # estado na mesma chave de sessao que o checkbox usava.
+    # estado na mesma chave de sessao que o checkbox usava. A troca vai
+    # por on_click para o rotulo ja nascer certo na mesma recarga.
     if chave not in st.session_state:
         st.session_state[chave] = bool(padrao)
     ativo = bool(st.session_state.get(chave, False))
     texto = ("✓ " if ativo else "○ ") + rotulo
-    if st.button(texto, key=f"btn_toggle_{chave}", use_container_width=True):
-        ativo = not ativo
-        st.session_state[chave] = ativo
+    st.button(
+        texto,
+        key=f"btn_toggle_{chave}",
+        use_container_width=True,
+        on_click=_alternar_toggle_confirmacao,
+        args=(chave,),
+    )
     return ativo
 
 
@@ -1309,6 +1320,7 @@ if not usuario["acesso_liberado"]:
 # 3. SINCRONIZAÇÃO DA BASE PARQUET (HUGGING FACE)
 # ==============================================================================
 ARQUIVO_PARQUET = "leads_rj_completo.parquet"
+logger = logging.getLogger("torozin.sync")
 HF_TOKEN = st.secrets.get("HF_TOKEN", "")
 
 
@@ -1357,13 +1369,13 @@ if not os.path.exists(ARQUIVO_PARQUET):
     arquivo_tmp = f"{ARQUIVO_PARQUET}.tmp.{os.getpid()}"
     baixado = False
     with st.spinner("O Torozin está sincronizando a base de dados do Estado do RJ..."):
-        for _tentativa in range(2):
+        for _tentativa in range(3):
             _descartar_arquivo(arquivo_tmp)
             try:
                 req = urllib.request.Request(url_parquet)
                 if HF_TOKEN:
                     req.add_header("Authorization", f"Bearer {HF_TOKEN}")
-                with urllib.request.urlopen(req) as resp, open(arquivo_tmp, "wb") as out_file:
+                with urllib.request.urlopen(req, timeout=120) as resp, open(arquivo_tmp, "wb") as out_file:
                     tamanho_esperado = resp.headers.get("Content-Length")
                     tamanho_esperado = int(tamanho_esperado) if tamanho_esperado else None
                     while True:
@@ -1372,7 +1384,12 @@ if not os.path.exists(ARQUIVO_PARQUET):
                             break
                         out_file.write(bloco)
             except Exception:
+                logger.exception(
+                    "Falha ao baixar a base (tentativa %s de 3)", _tentativa + 1
+                )
                 _descartar_arquivo(arquivo_tmp)
+                if _tentativa < 2:
+                    time.sleep(5 * (3 ** _tentativa))
                 continue
 
             # Só promove o temporário a base oficial se estiver íntegro.
@@ -1380,7 +1397,13 @@ if not os.path.exists(ARQUIVO_PARQUET):
                 os.replace(arquivo_tmp, ARQUIVO_PARQUET)
                 baixado = True
                 break
+            logger.warning(
+                "Base baixada reprovada na validacao (tentativa %s de 3)",
+                _tentativa + 1,
+            )
             _descartar_arquivo(arquivo_tmp)
+            if _tentativa < 2:
+                time.sleep(5 * (3 ** _tentativa))
 
     if not baixado:
         st.error(
