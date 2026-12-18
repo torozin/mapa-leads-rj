@@ -1366,31 +1366,54 @@ if not os.path.exists(ARQUIVO_PARQUET):
         st.error("Base de dados não encontrada e 'PARQUET_URL' não configurado.")
         st.stop()
 
-    arquivo_tmp = f"{ARQUIVO_PARQUET}.tmp.{os.getpid()}"
+    # Nome fixo (sem pid): se o processo reiniciar no meio, o parcial da
+    # tentativa anterior e reaproveitado pela retomada com Range.
+    arquivo_tmp = f"{ARQUIVO_PARQUET}.tmp"
     baixado = False
+    tamanho_esperado = None
     with st.spinner("O Torozin está sincronizando a base de dados do Estado do RJ..."):
-        for _tentativa in range(3):
-            _descartar_arquivo(arquivo_tmp)
+        for _tentativa in range(6):
+            try:
+                ja_tem = os.path.getsize(arquivo_tmp) if os.path.exists(arquivo_tmp) else 0
+            except OSError:
+                ja_tem = 0
+            if tamanho_esperado and ja_tem > tamanho_esperado:
+                _descartar_arquivo(arquivo_tmp)
+                ja_tem = 0
             try:
                 req = urllib.request.Request(url_parquet)
                 if HF_TOKEN:
                     req.add_header("Authorization", f"Bearer {HF_TOKEN}")
-                with urllib.request.urlopen(req, timeout=120) as resp, open(arquivo_tmp, "wb") as out_file:
-                    logger.info("Sync da base: HTTP %s", getattr(resp, "status", "?"))
-                    tamanho_esperado = resp.headers.get("Content-Length")
-                    tamanho_esperado = int(tamanho_esperado) if tamanho_esperado else None
-                    while True:
-                        bloco = resp.read(1024 * 1024)
-                        if not bloco:
-                            break
-                        out_file.write(bloco)
+                if ja_tem:
+                    req.add_header("Range", f"bytes={ja_tem}-")
+                with urllib.request.urlopen(req, timeout=120) as resp:
+                    status = getattr(resp, "status", 200)
+                    if ja_tem and status != 206:
+                        # Servidor ignorou o Range: recomeca do zero.
+                        ja_tem = 0
+                    if status == 200:
+                        cl = resp.headers.get("Content-Length")
+                        tamanho_esperado = int(cl) if cl else None
+                    elif status == 206 and tamanho_esperado is None:
+                        cr = resp.headers.get("Content-Range", "")
+                        if "/" in cr:
+                            try:
+                                tamanho_esperado = int(cr.rsplit("/", 1)[1])
+                            except ValueError:
+                                pass
+                    with open(arquivo_tmp, "ab" if ja_tem else "wb") as out_file:
+                        while True:
+                            bloco = resp.read(1024 * 1024)
+                            if not bloco:
+                                break
+                            out_file.write(bloco)
             except Exception:
+                # Mantem o parcial: a proxima tentativa retoma dele.
                 logger.exception(
-                    "Falha ao baixar a base (tentativa %s de 3)", _tentativa + 1
+                    "Falha ao baixar a base (tentativa %s de 6)", _tentativa + 1
                 )
-                _descartar_arquivo(arquivo_tmp)
-                if _tentativa < 2:
-                    time.sleep(5 * (3 ** _tentativa))
+                if _tentativa < 5:
+                    time.sleep(5)
                 continue
 
             # Só promove o temporário a base oficial se estiver íntegro.
@@ -1402,22 +1425,17 @@ if not os.path.exists(ARQUIVO_PARQUET):
                 _tam = os.path.getsize(arquivo_tmp)
             except OSError:
                 _tam = -1
-            try:
-                with open(arquivo_tmp, "rb") as _f:
-                    _ini = _f.read(4)
-            except OSError:
-                _ini = b""
             logger.warning(
-                "Base baixada reprovada na validacao (tentativa %s de 3): "
-                "esperado=%s obtido=%s inicio=%r",
+                "Base incompleta na tentativa %s de 6: esperado=%s obtido=%s",
                 _tentativa + 1,
                 tamanho_esperado,
                 _tam,
-                _ini,
             )
-            _descartar_arquivo(arquivo_tmp)
-            if _tentativa < 2:
-                time.sleep(5 * (3 ** _tentativa))
+            if tamanho_esperado and _tam == tamanho_esperado:
+                # Tamanho certo mas conteudo invalido: nao adianta retomar.
+                _descartar_arquivo(arquivo_tmp)
+            if _tentativa < 5:
+                time.sleep(5)
 
     if not baixado:
         st.error(
