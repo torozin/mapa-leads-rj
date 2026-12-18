@@ -801,9 +801,9 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
                 f"Caso deseje cancelar a renovação automática, você **não perde o período já pago**: "
                 f"seu acesso completo permanece ativo até **{perfil_usuario.get('data_fim_fmt', 'não informada')}**."
             )
-            confirmar_canc = st.checkbox(
+            confirmar_canc = botao_toggle_confirmacao(
+                f"{chave_prefixo}_chk_canc",
                 "Confirmo que desejo cancelar a renovação automática da minha assinatura.",
-                key=f"{chave_prefixo}_chk_canc",
             )
             if st.button("Cancelar Assinatura", key=f"{chave_prefixo}_btn_canc", disabled=not confirmar_canc):
                 ok_c, msg_c = cancelar_assinatura_mantendo_vigencia(perfil_usuario)
@@ -936,10 +936,10 @@ def _popup_termo_aceite():
     )
     # Chave nova a cada abertura: a confirmação nunca vem marcada de antes.
     abertura = st.session_state.get("termo_abertura", 0)
-    confirmou_leitura = st.checkbox(
+    confirmou_leitura = botao_toggle_confirmacao(
+        f"confirmou_leitura_termo_{abertura}",
         "Confirmo que li e concordo com o Termo de Aceite, as Condições Gerais "
         "e a Política de Privacidade. *",
-        key=f"confirmou_leitura_termo_{abertura}",
     )
     col_voltar, col_confirmar = st.columns([1, 1.8])
     if col_voltar.button("Voltar", key="btn_termo_voltar", use_container_width=True):
@@ -1791,6 +1791,20 @@ def limpar_filtros():
     st.session_state["mapa_bounds"] = None
     st.session_state["mapa_bounds_filtro"] = None
     st.session_state["cnpj_selecionado_tabela"] = None
+
+
+def botao_toggle_confirmacao(chave, rotulo, padrao=False):
+    # Botao toggle no lugar de st.checkbox: no celular real o toque na
+    # caixinha do checkbox nao marca. Botao de largura total, com o
+    # estado na mesma chave de sessao que o checkbox usava.
+    if chave not in st.session_state:
+        st.session_state[chave] = bool(padrao)
+    ativo = bool(st.session_state.get(chave, False))
+    texto = ("✓ " if ativo else "○ ") + rotulo
+    if st.button(texto, key=f"btn_toggle_{chave}", use_container_width=True):
+        ativo = not ativo
+        st.session_state[chave] = ativo
+    return ativo
 
 
 def alternar_flag_filtro(chave):
@@ -3174,10 +3188,10 @@ with aba_operacao:
                             st.session_state["cnpj_selecionado_tabela"] = cnpj_novo_grp
                             st.rerun()
 
-            agendar_retorno = st.checkbox(
+            agendar_retorno = botao_toggle_confirmacao(
+                f"agendar_retorno_{cnpj_atual_form}",
                 "Agendar data de retorno (follow-up)",
-                value=(retorno_anterior_date is not None),
-                key=f"agendar_retorno_{cnpj_atual_form}",
+                padrao=(retorno_anterior_date is not None),
             )
             with st.form(key=f"form_contato_{cnpj_atual_form}"):
                 status_escolhido = st.selectbox(
