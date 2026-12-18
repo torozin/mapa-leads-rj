@@ -893,6 +893,20 @@ TERMO_ACEITE_SECOES = (
 )
 
 
+def botao_toggle_confirmacao(chave, rotulo, padrao=False):
+    # Botao toggle no lugar de st.checkbox: no celular real o toque na
+    # caixinha do checkbox nao marca. Botao de largura total, com o
+    # estado na mesma chave de sessao que o checkbox usava.
+    if chave not in st.session_state:
+        st.session_state[chave] = bool(padrao)
+    ativo = bool(st.session_state.get(chave, False))
+    texto = ("✓ " if ativo else "○ ") + rotulo
+    if st.button(texto, key=f"btn_toggle_{chave}", use_container_width=True):
+        ativo = not ativo
+        st.session_state[chave] = ativo
+    return ativo
+
+
 def _concluir_cadastro_pendente():
     """Só é chamado após a confirmação de leitura no popup do termo."""
     pendente = st.session_state.pop("cadastro_pendente", None)
@@ -1791,20 +1805,6 @@ def limpar_filtros():
     st.session_state["mapa_bounds"] = None
     st.session_state["mapa_bounds_filtro"] = None
     st.session_state["cnpj_selecionado_tabela"] = None
-
-
-def botao_toggle_confirmacao(chave, rotulo, padrao=False):
-    # Botao toggle no lugar de st.checkbox: no celular real o toque na
-    # caixinha do checkbox nao marca. Botao de largura total, com o
-    # estado na mesma chave de sessao que o checkbox usava.
-    if chave not in st.session_state:
-        st.session_state[chave] = bool(padrao)
-    ativo = bool(st.session_state.get(chave, False))
-    texto = ("✓ " if ativo else "○ ") + rotulo
-    if st.button(texto, key=f"btn_toggle_{chave}", use_container_width=True):
-        ativo = not ativo
-        st.session_state[chave] = ativo
-    return ativo
 
 
 def alternar_flag_filtro(chave):
