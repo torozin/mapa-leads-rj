@@ -1366,13 +1366,35 @@ if not os.path.exists(ARQUIVO_PARQUET):
         st.error("Base de dados não encontrada e 'PARQUET_URL' não configurado.")
         st.stop()
 
-    # Nome fixo (sem pid): se o processo reiniciar no meio, o parcial da
-    # tentativa anterior e reaproveitado pela retomada com Range.
-    arquivo_tmp = f"{ARQUIVO_PARQUET}.tmp"
-    baixado = False
+    # Trava entre sessoes: varias sessoes do mesmo processo baixando ao
+    # mesmo tempo para o mesmo temporario corrompem o arquivo (ja gerou
+    # temporario maior que a base). Uma sessao baixa; as outras esperam
+    # a base oficial aparecer.
+    _lock_sync = f"{ARQUIVO_PARQUET}.lock"
+    _dono_lock = False
+    for _espera in range(72):
+        if os.path.exists(ARQUIVO_PARQUET):
+            break
+        try:
+            _fd = os.open(_lock_sync, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.close(_fd)
+            _dono_lock = True
+            break
+        except FileExistsError:
+            time.sleep(5)
+    if not _dono_lock and not os.path.exists(ARQUIVO_PARQUET):
+        st.error(
+            "A base está sendo sincronizada em outra sessão. "
+            "Atualize a página em alguns instantes."
+        )
+        st.stop()
+
+    arquivo_tmp = f"{ARQUIVO_PARQUET}.tmp.{os.getpid()}"
+    # Se outra sessao concluiu enquanto esta esperava, nao baixa de novo.
+    baixado = bool(os.path.exists(ARQUIVO_PARQUET) and not _dono_lock)
     tamanho_esperado = None
     with st.spinner("O Torozin está sincronizando a base de dados do Estado do RJ..."):
-        for _tentativa in range(6):
+        for _tentativa in range(0 if baixado else 6):
             try:
                 ja_tem = os.path.getsize(arquivo_tmp) if os.path.exists(arquivo_tmp) else 0
             except OSError:
@@ -1437,7 +1459,9 @@ if not os.path.exists(ARQUIVO_PARQUET):
             if _tentativa < 5:
                 time.sleep(5)
 
-    if not baixado:
+    if _dono_lock:
+        _descartar_arquivo(_lock_sync)
+    if not baixado and not os.path.exists(ARQUIVO_PARQUET):
         st.error(
             "Não foi possível sincronizar a base de dados agora. "
             "Atualize a página em alguns instantes para tentar de novo."
