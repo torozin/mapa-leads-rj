@@ -42,6 +42,10 @@ from auth_db import (
     limpar_cnpjs_excluidos,
     obter_config_wpp,
     salvar_config_wpp,
+    registrar_sessao_unica,
+    registrar_acesso,
+    obter_sessao_token,
+    limpar_sessao_unica,
 )
 from pagamentos_gateway import (
     VALOR_CHEIO_PRO,
@@ -591,6 +595,104 @@ st.markdown("""
 if "usuario" not in st.session_state:
     st.session_state["usuario"] = None
 
+
+# --- SESSAO UNICA E REGISTRO DE ACESSOS ---
+# Uma sessao ativa por conta: login novo (senha ou cookie) substitui o
+# token no banco e a sessao antiga e encerrada na proxima verificacao.
+def _ip_e_user_agent_atual():
+    """IP (X-Forwarded-For, primeiro da lista) e User-Agent da requisicao."""
+    ip = "desconhecido"
+    user_agent = ""
+    try:
+        itens = {str(k).lower(): str(v) for k, v in st.context.headers.items()}
+        xff = itens.get("x-forwarded-for", "")
+        if xff:
+            ip = xff.split(",")[0].strip() or "desconhecido"
+        user_agent = itens.get("user-agent", "")
+    except Exception:
+        pass
+    return ip, user_agent
+
+
+def _iniciar_sessao_unica(tipo):
+    """Registra esta como a sessao ativa da conta e guarda o token local."""
+    usuario_atual = st.session_state.get("usuario") or {}
+    if not usuario_atual.get("id"):
+        return
+    ip, user_agent = _ip_e_user_agent_atual()
+    token = registrar_sessao_unica(
+        usuario_atual["id"],
+        usuario_atual.get("email", ""),
+        ip,
+        user_agent,
+        tipo,
+    )
+    if token:
+        st.session_state["sessao_token"] = token
+        st.session_state["_sessao_verificada_em"] = time.time()
+
+
+def _registrar_acesso_atual(tipo):
+    """Registra o IP/aparelho do usuario logado num evento (ex.: pagamento).
+
+    Nao altera a sessao ativa; e so o registro do acesso naquele momento.
+    """
+    usuario_atual = st.session_state.get("usuario") or {}
+    if not usuario_atual.get("id"):
+        return
+    ip, user_agent = _ip_e_user_agent_atual()
+    registrar_acesso(
+        usuario_atual["id"],
+        usuario_atual.get("email", ""),
+        ip,
+        user_agent,
+        tipo,
+    )
+
+
+def _encerrar_sessao_substituida():
+    """Encerra a sessao local: a conta foi acessada em outro lugar."""
+    if _cookie_manager is not None:
+        try:
+            _cookie_manager.delete(cookie="torozin_sessao")
+        except Exception:
+            pass
+    components.html("<script>document.cookie='torozin_sessao=; max-age=0; path=/; SameSite=Lax; Secure';</script>", height=0)
+    st.session_state["usuario"] = None
+    # Nao relogar sozinho com o cookie antigo desta sessao.
+    st.session_state["_cookie_ignorar"] = True
+    st.session_state.pop("_cookie_gravado", None)
+    st.session_state.pop("_cookie_token_tentado", None)
+    st.session_state.pop("sessao_token", None)
+    st.session_state.pop("_sessao_verificada_em", None)
+    st.session_state["_aviso_sessao_unica"] = True
+    st.rerun()
+
+
+def _verificar_sessao_unica():
+    """Confere se esta segue sendo a sessao ativa da conta.
+
+    Consulta o banco no maximo 1 vez a cada 60 segundos por sessao.
+    Se a consulta falhar, nao derruba ninguem (segue como esta).
+    """
+    if not st.session_state.get("sessao_token"):
+        # Sessao aberta antes da funcionalidade, ou registro indisponivel
+        # no login: adota esta sessao como ativa, sem encerrar nada.
+        _iniciar_sessao_unica("cookie")
+        return
+    if time.time() - st.session_state.get("_sessao_verificada_em", 0) < 60:
+        return
+    st.session_state["_sessao_verificada_em"] = time.time()
+    usuario_atual = st.session_state.get("usuario") or {}
+    if not usuario_atual.get("id"):
+        return
+    ok, token_banco = obter_sessao_token(usuario_atual["id"])
+    if not ok:
+        return
+    if token_banco != st.session_state.get("sessao_token"):
+        _encerrar_sessao_substituida()
+
+
 # Login persistente (cookie de 7 dias): restaura a sessao ao reabrir.
 # No Streamlit Community Cloud o proxy filtra os cookies do handshake, entao
 # st.context.cookies volta vazio: a leitura precisa ser feita no frontend,
@@ -620,6 +722,7 @@ if st.session_state.get("usuario") is None and not st.session_state.get("_cookie
         _ok, _res = restaurar_sessao(_tok)
         if _ok:
             st.session_state["usuario"] = _res
+            _iniciar_sessao_unica("cookie")
 if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 # Viewport e area do mapa persistem na sessao: sem isso, o rerun apos o
@@ -771,6 +874,8 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
                 with st.spinner("Gerando cobrança segura com desconto..."):
                     ok_ass, dados_ass = iniciar_assinatura_pro(perfil_usuario, modalidade_ui)
                     if ok_ass and dados_ass.get("invoice_url"):
+                        # Cobranca gerada: registra o IP de quem pagou.
+                        _registrar_acesso_atual("pagamento")
                         st.success("Cobrança promocional gerada! Clique abaixo para concluir o pagamento:")
                         st.link_button(
                             f"Pagar {preco_promo_fmt} Agora (Cartão / Pix / Débito em Conta)",
@@ -988,6 +1093,13 @@ if st.session_state["usuario"] is None:
     if "modo_auth" not in st.session_state:
         st.session_state["modo_auth"] = "cadastrar" if st.query_params.get("modo") == "cadastrar" else "entrar"
 
+    if st.session_state.pop("_aviso_sessao_unica", False):
+        st.warning(
+            "Sua conta foi acessada em outro aparelho ou navegador. "
+            "Por segurança, cada assinatura permite uma sessão por vez. "
+            "Faça login novamente."
+        )
+
     code_url = st.query_params.get("code", "")
     token_recuperacao = st.query_params.get("token_hash", "")
     if code_url:
@@ -1094,6 +1206,7 @@ if st.session_state["usuario"] is None:
                                 ok, resultado = autenticar_usuario(email_login, senha_login)
                                 if ok:
                                     st.session_state["usuario"] = resultado
+                                    _iniciar_sessao_unica("login_senha")
                                     st.rerun()
                                 else:
                                     st.error(resultado)
@@ -1216,6 +1329,10 @@ if not str(usuario.get("nome") or "").strip():
     usuario["nome"] = str(usuario.get("email") or "Usuário Torozin").split("@", 1)[0]
 st.session_state["usuario"] = usuario
 
+# Sessao unica: se a conta foi acessada em outro aparelho ou navegador,
+# esta sessao e encerrada aqui (com aviso na tela de login).
+_verificar_sessao_unica()
+
 # Grava/atualiza o cookie de sessao (7 dias) quando ha token novo.
 # CookieManager grava no frontend (mesma origem do app); o components.html
 # antigo gravava num iframe e a leitura via st.context era filtrada no Cloud.
@@ -1287,6 +1404,13 @@ with col_plano:
         st.error(f"🔒 **{usuario['nome']}** | Acesso Expirado")
 with col_sair:
     if st.button("Sair", icon=":material/logout:", use_container_width=True):
+        # Logout manual tambem limpa o token da sessao unica no banco.
+        try:
+            limpar_sessao_unica(user_id_atual)
+        except Exception:
+            pass
+        st.session_state.pop("sessao_token", None)
+        st.session_state.pop("_sessao_verificada_em", None)
         if _cookie_manager is not None:
             try:
                 _cookie_manager.delete(cookie="torozin_sessao")

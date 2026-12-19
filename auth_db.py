@@ -1,4 +1,5 @@
 import re
+import uuid
 from datetime import datetime, timedelta, timezone
 import streamlit as st
 try:
@@ -632,3 +633,102 @@ def restaurar_sessao(refresh_token: str):
         return True, resultado
     except Exception as e:
         return False, str(e)
+
+
+# ==============================================================================
+# SESSAO UNICA E REGISTRO DE ACESSOS
+# ==============================================================================
+# Cada conta tem uma unica sessao ativa: um novo login (senha ou cookie)
+# grava um token novo em perfis_usuarios.sessao_token e a sessao anterior,
+# ao conferir o token no banco, e encerrada. Cada login tambem grava uma
+# linha em acessos_usuario (IP, User-Agent, tipo e horario) para seguranca.
+# Depende do SQL em supabase_tabelas.sql (colunas sessao_token e
+# sessao_atualizada_em em perfis_usuarios e tabela acessos_usuario).
+# Enquanto o SQL nao roda, as funcoes falham em silencio e o login segue
+# normal, sem sessao unica (o app trata token None como "indisponivel").
+
+def registrar_acesso(user_id: str, email: str, ip: str, user_agent: str, tipo: str) -> bool:
+    """Grava uma linha em acessos_usuario (IP, User-Agent, tipo e horario).
+
+    Nao toca no sessao_token: serve para eventos pontuais, como o momento
+    em que o usuario gera a cobranca do pagamento. Nunca levanta excecao:
+    retorna True se gravou e False se falhou (tabela ausente, rede etc.).
+    """
+    try:
+        supabase = get_supabase()
+        supabase.table("acessos_usuario").insert(
+            {
+                "user_id": user_id,
+                "email": str(email or "").strip().lower(),
+                "ip": str(ip or "desconhecido"),
+                "user_agent": str(user_agent or ""),
+                "tipo": tipo,
+            }
+        ).execute()
+        return True
+    except Exception as _e:
+        print(f"[acessos] registrar acesso falhou: {_e}")
+        return False
+
+
+def registrar_sessao_unica(user_id: str, email: str, ip: str, user_agent: str, tipo: str) -> str | None:
+    """Torna esta a sessao ativa da conta e registra o acesso.
+
+    Retorna o token gerado, ou None se nao foi possivel gravar o token
+    (nesse caso o login continua, apenas sem controle de sessao unica).
+    Falha ao gravar o registro de acesso nao impede o retorno do token.
+    """
+    token = str(uuid.uuid4())
+    try:
+        supabase = get_supabase()
+        supabase.table("perfis_usuarios").update(
+            {
+                "sessao_token": token,
+                "sessao_atualizada_em": datetime.now(timezone.utc).isoformat(),
+            }
+        ).eq("id", user_id).execute()
+    except Exception as _e:
+        print(f"[sessao_unica] registrar token falhou: {_e}")
+        return None
+    registrar_acesso(user_id, email, ip, user_agent, tipo)
+    return token
+
+
+def obter_sessao_token(user_id: str) -> tuple[bool, str | None]:
+    """Le o token da sessao ativa no banco.
+
+    Retorna (True, token) quando a consulta funciona (token pode ser None
+    se ninguem esta logado) e (False, None) quando a consulta falha, para
+    o app nao derrubar o usuario por indisponibilidade do banco.
+    """
+    try:
+        supabase = get_supabase()
+        res = (
+            supabase.table("perfis_usuarios")
+            .select("sessao_token")
+            .eq("id", user_id)
+            .limit(1)
+            .execute()
+        )
+        if not res.data:
+            return False, None
+        return True, res.data[0].get("sessao_token")
+    except Exception as _e:
+        print(f"[sessao_unica] obter token falhou: {_e}")
+        return False, None
+
+
+def limpar_sessao_unica(user_id: str) -> bool:
+    """Limpa o token da sessao ativa (logout manual). True se gravou."""
+    try:
+        supabase = get_supabase()
+        supabase.table("perfis_usuarios").update(
+            {
+                "sessao_token": None,
+                "sessao_atualizada_em": datetime.now(timezone.utc).isoformat(),
+            }
+        ).eq("id", user_id).execute()
+        return True
+    except Exception as _e:
+        print(f"[sessao_unica] limpar token falhou: {_e}")
+        return False
