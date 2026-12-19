@@ -5,6 +5,7 @@ import logging
 import unicodedata
 import io
 import gc
+import ipaddress
 import base64
 import urllib.request
 import urllib.parse
@@ -600,14 +601,34 @@ if "usuario" not in st.session_state:
 # Uma sessao ativa por conta: login novo (senha ou cookie) substitui o
 # token no banco e a sessao antiga e encerrada na proxima verificacao.
 def _ip_e_user_agent_atual():
-    """IP (X-Forwarded-For, primeiro da lista) e User-Agent da requisicao."""
+    """IP real do cliente e User-Agent da requisicao.
+
+    O X-Forwarded-For traz a cadeia de proxies (varios IPs separados por
+    virgula); o IP interno do Streamlit Cloud aparece na lista. Escolhe o
+    primeiro IP publico da cadeia; se nenhum for publico, usa o primeiro
+    da lista; sem header, "desconhecido".
+    """
     ip = "desconhecido"
     user_agent = ""
     try:
         itens = {str(k).lower(): str(v) for k, v in st.context.headers.items()}
         xff = itens.get("x-forwarded-for", "")
         if xff:
-            ip = xff.split(",")[0].strip() or "desconhecido"
+            candidatos = [c.strip() for c in xff.split(",") if c.strip()]
+            if candidatos:
+                ip = candidatos[0]
+                for candidato in candidatos:
+                    try:
+                        endereco = ipaddress.ip_address(candidato)
+                    except ValueError:
+                        continue
+                    if not (
+                        endereco.is_private
+                        or endereco.is_reserved
+                        or endereco.is_loopback
+                    ):
+                        ip = candidato
+                        break
         user_agent = itens.get("user-agent", "")
     except Exception:
         pass
