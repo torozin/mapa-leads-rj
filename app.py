@@ -612,23 +612,6 @@ def _ip_e_user_agent_atual():
     user_agent = ""
     try:
         itens = {str(k).lower(): str(v) for k, v in st.context.headers.items()}
-        # DIAG-IP TEMPORARIO: remover apos o diagnostico
-        try:
-            if not st.session_state.get("_diag_ip_logado"):
-                st.session_state["_diag_ip_logado"] = True
-                logging.getLogger("torozin.sync").warning(
-                    "DIAG-IP xff=%r x-real-ip=%r x-forwarded=%r forwarded=%r "
-                    "cf-connecting-ip=%r true-client-ip=%r headers=%s",
-                    itens.get("x-forwarded-for", ""),
-                    itens.get("x-real-ip", ""),
-                    itens.get("x-forwarded", ""),
-                    itens.get("forwarded", ""),
-                    itens.get("cf-connecting-ip", ""),
-                    itens.get("true-client-ip", ""),
-                    sorted(itens.keys()),
-                )
-        except Exception:
-            pass
         xff = itens.get("x-forwarded-for", "")
         if xff:
             candidatos = [c.strip() for c in xff.split(",") if c.strip()]
