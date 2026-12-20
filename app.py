@@ -842,14 +842,87 @@ def _registrar_acesso_atual(tipo):
     )
 
 
-def _encerrar_sessao_substituida():
-    """Encerra a sessao local: a conta foi acessada em outro lugar."""
+def _ler_cookie(nome):
+    """Le um cookie pelos dois canais usados no app: st.context (handshake)
+    e o CookieManager, que devolve o valor ao Python num rerun automatico."""
+    valor = None
+    try:
+        valor = st.context.cookies.get(nome)
+    except Exception:
+        valor = None
+    if not valor and _cookie_manager is not None:
+        try:
+            valor = _cookie_manager.get(cookie=nome)
+        except Exception:
+            valor = None
+    return valor
+
+
+def _apagar_cookies_sessao():
+    """Apaga neste navegador o cookie de sessao (torozin_sessao) e o
+    cookie marcador de linhagem (torozin_sessao_dono), pelos dois canais."""
+    if _cookie_manager is not None:
+        for _nome_cookie in ("torozin_sessao", "torozin_sessao_dono"):
+            try:
+                _cookie_manager.delete(cookie=_nome_cookie)
+            except Exception:
+                pass
+    components.html(
+        "<script>"
+        "document.cookie='torozin_sessao=; max-age=0; path=/; SameSite=Lax; Secure';"
+        "document.cookie='torozin_sessao_dono=; max-age=0; path=/; SameSite=Lax; Secure';"
+        "</script>",
+        height=0,
+    )
+    st.session_state.pop("_sessao_dono_gravado", None)
+
+
+def _gravar_cookie_marcador(token):
+    """Grava o cookie marcador de linhagem (torozin_sessao_dono).
+
+    O valor e o sessao_token ativo no momento em que ESTE navegador
+    estabeleceu a sessao (login com senha, retomada ou adocao). Grava
+    uma unica vez por token, pelos dois canais (CookieManager e script).
+    """
+    if not token:
+        return
+    if st.session_state.get("_sessao_dono_gravado") == token:
+        return
+    st.session_state["_sessao_dono_gravado"] = token
     if _cookie_manager is not None:
         try:
-            _cookie_manager.delete(cookie="torozin_sessao")
+            _cookie_manager.set(
+                cookie="torozin_sessao_dono",
+                val=token,
+                expires_at=datetime.now() + timedelta(days=7),
+                secure=True,
+                same_site="lax",
+            )
         except Exception:
             pass
-    components.html("<script>document.cookie='torozin_sessao=; max-age=0; path=/; SameSite=Lax; Secure';</script>", height=0)
+    components.html(
+        "<script>document.cookie='torozin_sessao_dono=" + token + "; max-age=604800; path=/; SameSite=Lax; Secure';</script>",
+        height=0,
+    )
+
+
+def _sessao_rejeitada(mensagem):
+    """True quando a falha da retomada indica sessao rejeitada pelo
+    Supabase (refresh token morto), e nao uma falha transitoria de rede."""
+    texto = str(mensagem or "").lower()
+    sinais = (
+        "sessao invalida",
+        "invalid refresh token",
+        "refresh token not found",
+        "refresh_token_not_found",
+        "invalid grant",
+    )
+    return any(sinal in texto for sinal in sinais)
+
+
+def _encerrar_sessao_substituida():
+    """Encerra a sessao local: a conta foi acessada em outro lugar."""
+    _apagar_cookies_sessao()
     st.session_state["usuario"] = None
     # Nao relogar sozinho com o cookie antigo desta sessao.
     st.session_state["_cookie_ignorar"] = True
@@ -868,8 +941,18 @@ def _verificar_sessao_unica():
     Se a consulta falhar, nao derruba ninguem (segue como esta).
     """
     if not st.session_state.get("sessao_token"):
-        # Sessao aberta antes da funcionalidade, ou registro indisponivel
-        # no login: adota esta sessao como ativa, sem encerrar nada.
+        # Sem token local (sessao anterior a funcionalidade, ou registro
+        # indisponivel no login): adota o token ativo do banco SEM
+        # rotacionar, para nao derrubar o outro aparelho; so registra um
+        # token novo se o banco estiver vazio.
+        usuario_atual = st.session_state.get("usuario") or {}
+        if not usuario_atual.get("id"):
+            return
+        ok, token_banco = obter_sessao_token(usuario_atual["id"])
+        if ok and token_banco:
+            st.session_state["sessao_token"] = token_banco
+            st.session_state["_sessao_verificada_em"] = time.time()
+            return
         _iniciar_sessao_unica("cookie")
         return
     if time.time() - st.session_state.get("_sessao_verificada_em", 0) < 60:
@@ -891,6 +974,11 @@ def _verificar_sessao_unica():
 # via CookieManager, que devolve o valor ao Python num rerun automatico.
 # Por isso NAO marcamos "tentado" antes de o valor chegar; so evitamos
 # tentar o mesmo token duas vezes (token invalido/expirado).
+# A retomada NAO rotaciona o token de sessao unica: o cookie marcador
+# torozin_sessao_dono guarda o token que este navegador estabeleceu, e a
+# retomada so prossegue se ele for o token ativo no banco (adocao). Se
+# outro aparelho fez login com senha depois, o marcador nao bate com o
+# banco e a retomada e recusada, sem derrubar a sessao de ninguem.
 _cookie_manager = None
 if stx is not None:
     try:
@@ -899,22 +987,41 @@ if stx is not None:
         _cookie_manager = None
 
 if st.session_state.get("usuario") is None and not st.session_state.get("_cookie_ignorar"):
-    _tok = None
-    try:
-        _tok = st.context.cookies.get("torozin_sessao")
-    except Exception:
-        _tok = None
-    if not _tok and _cookie_manager is not None:
-        try:
-            _tok = _cookie_manager.get(cookie="torozin_sessao")
-        except Exception:
-            _tok = None
+    _tok = _ler_cookie("torozin_sessao")
     if _tok and st.session_state.get("_cookie_token_tentado") != _tok:
         st.session_state["_cookie_token_tentado"] = _tok
         _ok, _res = restaurar_sessao(_tok)
         if _ok:
-            st.session_state["usuario"] = _res
-            _iniciar_sessao_unica("cookie")
+            _dono_cookie = _ler_cookie("torozin_sessao_dono")
+            _ok_tok, _token_banco = obter_sessao_token(_res["id"])
+            if _ok_tok and _token_banco and _dono_cookie == _token_banco:
+                # Este navegador estabeleceu a sessao ativa: retoma
+                # adotando o token do banco, sem rotacionar. Celular e
+                # computador deixam de derrubar um ao outro.
+                st.session_state["usuario"] = _res
+                st.session_state["sessao_token"] = _token_banco
+                st.session_state["_sessao_verificada_em"] = time.time()
+                st.session_state["_sessao_dono_gravado"] = _token_banco
+                _registrar_acesso_atual("cookie")
+            elif _ok_tok and _token_banco:
+                # Outro aparelho fez login com senha depois deste
+                # navegador: a sessao ativa nao pertence a esta linhagem.
+                # Nao retoma; apaga os cookies daqui e mostra o login
+                # (o proximo login com senha segue o fluxo normal,
+                # incluindo o 2FA e o anti-revezamento ja existentes).
+                _apagar_cookies_sessao()
+                st.session_state["_cookie_ignorar"] = True
+                st.session_state.pop("_cookie_gravado", None)
+            else:
+                # Nenhuma sessao ativa no banco (ou consulta
+                # indisponivel): estabelece esta, como era antes.
+                st.session_state["usuario"] = _res
+                _iniciar_sessao_unica("cookie")
+        elif _sessao_rejeitada(_res):
+            # O Supabase rejeitou a sessao: o refresh token guardado
+            # esta morto. Apaga os cookies para nao repetir a tentativa
+            # a cada abertura. Falha transitoria nao apaga nada.
+            _apagar_cookies_sessao()
 
 # --- APARELHO CONFIÁVEL DO 2FA ---
 # Cookie próprio com um token aleatório por navegador. O banco guarda só o
@@ -1674,8 +1781,13 @@ if st.session_state.get("usuario"):
     _gravar_cookie_dispositivo()
 
 # Grava/atualiza o cookie de sessao (7 dias) quando ha token novo.
-# CookieManager grava no frontend (mesma origem do app); o components.html
-# antigo gravava num iframe e a leitura via st.context era filtrada no Cloud.
+# O refresh token do Supabase rotaciona a cada retomada: se o cookie nao
+# for regravado com o token novo, a proxima abertura (o F5) tenta um
+# token morto e a sessao cai. Por isso a gravacao usa os DOIS canais
+# (CookieManager e script document.cookie) sempre que o token muda,
+# inclusive nas execucoes seguintes a uma retomada por cookie: o token
+# novo chega aqui pelo _refresh_token que restaurar_sessao devolve no
+# dict do usuario (e que verificar_status_acesso preserva).
 _tok_atual = (st.session_state.get("usuario") or {}).get("_refresh_token")
 if _tok_atual and st.session_state.get("_cookie_gravado") != _tok_atual:
     st.session_state["_cookie_gravado"] = _tok_atual
@@ -1691,11 +1803,16 @@ if _tok_atual and st.session_state.get("_cookie_gravado") != _tok_atual:
             )
         except Exception:
             pass
-    else:
-        components.html(
-            "<script>document.cookie='torozin_sessao=" + _tok_atual + "; max-age=604800; path=/; SameSite=Lax; Secure';</script>",
-            height=0,
-        )
+    components.html(
+        "<script>document.cookie='torozin_sessao=" + _tok_atual + "; max-age=604800; path=/; SameSite=Lax; Secure';</script>",
+        height=0,
+    )
+
+# Cookie marcador de linhagem da sessao unica: guarda neste navegador o
+# sessao_token da sessao que ele estabeleceu (login com senha, retomada
+# ou adocao), para a proxima retomada reconhecer a propria linhagem sem
+# rotacionar o token. A funcao grava apenas quando o token muda.
+_gravar_cookie_marcador(st.session_state.get("sessao_token"))
 
 # Mantem a sessao viva: ping leve a cada 30s evita queda por inatividade
 # do websocket (celular bloqueado, troca de app, rede instavel).
@@ -1753,12 +1870,8 @@ with col_sair:
             pass
         st.session_state.pop("sessao_token", None)
         st.session_state.pop("_sessao_verificada_em", None)
-        if _cookie_manager is not None:
-            try:
-                _cookie_manager.delete(cookie="torozin_sessao")
-            except Exception:
-                pass
-        components.html("<script>document.cookie='torozin_sessao=; max-age=0; path=/; SameSite=Lax; Secure';</script>", height=0)
+        # Apaga o cookie de sessao e o marcador de linhagem neste navegador.
+        _apagar_cookies_sessao()
         st.session_state["usuario"] = None
         # Nao relogar sozinho nesta sessao se o frontend ainda devolver o
         # cookie antigo antes de a exclusao fazer efeito.
