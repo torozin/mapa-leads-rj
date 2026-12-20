@@ -188,39 +188,8 @@ st.markdown("""
         color: #20242B !important;
     }
 
-    /* Flags como botoes toggle grandes: toque confiavel no celular real */
-    .st-key-btn_flag_celular button,
-    .st-key-btn_flag_socio button,
-    .st-key-btn_flag_prioridade_a button,
-    .st-key-btn_flag_ddd21 button {
-        width: 100% !important;
-        min-height: 56px !important;
-        padding: 12px 14px !important;
-        border-radius: 10px !important;
-        font-size: 15px !important;
-        font-weight: 800 !important;
-        line-height: 1.25 !important;
-        white-space: normal !important;
-        touch-action: manipulation !important;
-        -webkit-tap-highlight-color: transparent !important;
-    }
-    .st-key-btn_flag_celular button[kind="secondary"],
-    .st-key-btn_flag_socio button[kind="secondary"],
-    .st-key-btn_flag_prioridade_a button[kind="secondary"],
-    .st-key-btn_flag_ddd21 button[kind="secondary"] {
-        background-color: #FFFFFF !important;
-        color: #20242B !important;
-        border: 2px solid #CBD5E1 !important;
-    }
-    .st-key-btn_flag_celular button[kind="primary"],
-    .st-key-btn_flag_socio button[kind="primary"],
-    .st-key-btn_flag_prioridade_a button[kind="primary"],
-    .st-key-btn_flag_ddd21 button[kind="primary"] {
-        background-color: #0F766E !important;
-        color: #FFFFFF !important;
-        border: 2px solid #115E59 !important;
-        box-shadow: 0 2px 8px rgba(15, 118, 110, 0.35) !important;
-    }
+    /* Flags de filtro: desde a rodada 2 usam st.toggle nativo (o mesmo
+       switch da visão Mensagem), sem CSS próprio de botão. */
 
     /* Checkbox restantes: área de toque ampla e sem sobreposição no celular */
     div[data-testid="stCheckbox"] {
@@ -287,12 +256,10 @@ st.markdown("""
             padding-left: 0.6rem !important;
             padding-right: 0.6rem !important;
         }
-        /* Todas as colunas empilham no celular, inclusive as 3 flags */
-        div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
-            flex: 1 1 100% !important;
-            min-width: 100% !important;
-            width: 100% !important;
-        }
+        /* Rodada 2: NADA de regra global empilhando todas as colunas.
+           Cada seção controla a própria quebra (KPIs em grade CSS,
+           paginação em grade, kanban 2 por linha, login e atendimento
+           empilham por containers quando o aparelho é celular). */
         div[data-testid="stCheckbox"] > label {
             min-height: 56px !important;
             font-size: 16px !important;
@@ -632,7 +599,7 @@ st.markdown("""
         width: 100% !important;
     }
     div[data-testid="stSegmentedControl"] > div {
-        flex-wrap: wrap !important;
+        flex-wrap: nowrap !important;
     }
 
     /* KPIs: número com tamanho fluido e rótulo sempre legível */
@@ -675,6 +642,114 @@ st.markdown("""
         div[data-testid="stDateInput"] {
             min-width: 0 !important;
             max-width: 100% !important;
+        }
+    }
+</style>
+""", unsafe_allow_html=True)
+
+# --- CSS DA RODADA 2 (2026-12-20): seções controladas uma a uma ---
+# Nada de empilhar tudo globalmente: cada bloco tem a própria regra
+# (grade de KPIs, grade da paginação, kanban 2 por linha, status do
+# plano compacto e navegação em 1 linha no celular).
+st.markdown("""
+<style>
+    /* KPIs em grade CSS: 4 colunas no desktop, 2x2 no celular */
+    .tz-kpis {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 10px;
+        margin: 2px 0 12px;
+    }
+    .tz-kpi {
+        background: #FFF;
+        border: 1px solid var(--tz-line);
+        border-radius: 14px;
+        padding: 10px 14px;
+    }
+    .tz-kpi-rotulo {
+        font-size: .8rem;
+        font-weight: 600;
+        color: #667085;
+    }
+    .tz-kpi-valor {
+        font-family: Georgia, serif;
+        font-size: clamp(1.15rem, 1rem + 1.6vw, 1.9rem);
+        line-height: 1.15;
+        color: var(--tz-ink);
+    }
+
+    /* Paginação dos leads: sempre 1 linha fixa com 4 botões */
+    .st-key-tz_paginacao div[data-testid="stHorizontalBlock"] {
+        display: grid !important;
+        grid-template-columns: repeat(4, 1fr) !important;
+        gap: 6px !important;
+        flex-wrap: nowrap !important;
+    }
+    .st-key-tz_paginacao div[data-testid="stColumn"] {
+        width: auto !important;
+        min-width: 0 !important;
+        flex: none !important;
+    }
+
+    /* Histórico de pagamentos em cartões: zero corte horizontal */
+    .tz-pag-lista {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+    .tz-pag-card {
+        background: #FFF;
+        border: 1px solid var(--tz-line);
+        border-radius: 12px;
+        padding: 10px 12px;
+        font-size: .92rem;
+        color: var(--tz-ink);
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        align-items: center;
+    }
+    .tz-badge {
+        font-size: .72rem;
+        font-weight: 700;
+        padding: 2px 8px;
+        border-radius: 999px;
+    }
+    .tz-badge-ok { background: #DCFCE7; color: #166534; }
+    .tz-badge-pend { background: #FEF3C7; color: #92400E; }
+    .tz-badge-outro { background: #E2E8F0; color: #334155; }
+
+    @media (max-width: 768px) {
+        .tz-kpis {
+            grid-template-columns: repeat(2, 1fr);
+            gap: 8px;
+        }
+        .tz-kpi { padding: 8px 10px; }
+
+        /* Navegação principal: 5 itens em 1 única linha */
+        div[data-testid="stSegmentedControl"] button {
+            padding: 4px 7px !important;
+            font-size: 0.82rem !important;
+            white-space: nowrap !important;
+            min-width: 0 !important;
+        }
+
+        /* Kanban da carteira: 2 colunas por linha no celular */
+        .st-key-tz_kanban div[data-testid="stHorizontalBlock"] > div[data-testid="stColumn"] {
+            flex: 1 1 47% !important;
+            min-width: 47% !important;
+            width: 47% !important;
+        }
+
+        /* Status do plano: cards baixinhos no celular */
+        .st-key-tz_plano_status div[data-testid="stMetric"] {
+            padding: 6px 8px !important;
+        }
+        .st-key-tz_plano_status div[data-testid="stMetricValue"] {
+            font-size: 1.02rem !important;
+        }
+        .st-key-tz_plano_status div[data-testid="stMetricLabel"] p {
+            font-size: .76rem !important;
         }
     }
 </style>
@@ -931,23 +1006,24 @@ def formatar_data_br(valor) -> str:
 
 def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str = "sub"):
     """Componente reutilizável de assinatura (Cartão, Pix e DCC) com oferta De R$ 59,90 por R$ 29,90."""
-    c_info1, c_info2, c_info3 = st.columns(3)
-    c_info1.metric(
-        "Plano Atual",
-        "Vitalício"
-        if perfil_usuario.get("vitalicio")
-        else ("Torozin PRO" if perfil_usuario.get("pode_exportar") else "Teste grátis" if perfil_usuario.get("acesso_liberado") else "Teste expirado"),
-    )
-    c_info2.metric(
-        "Vigência do Acesso até",
-        perfil_usuario.get("data_fim_fmt", "não informada"),
-    )
-    c_info3.metric(
-        "Status da Renovação",
-        "Não se aplica"
-        if perfil_usuario.get("vitalicio")
-        else ("Ativa (auto)" if perfil_usuario.get("renovacao_automatica") else "Cancelada"),
-    )
+    with st.container(key="tz_plano_status"):
+        c_info1, c_info2, c_info3 = st.columns(3)
+        c_info1.metric(
+            "Plano Atual",
+            "Vitalício"
+            if perfil_usuario.get("vitalicio")
+            else ("Torozin PRO" if perfil_usuario.get("pode_exportar") else "Teste grátis" if perfil_usuario.get("acesso_liberado") else "Teste expirado"),
+        )
+        c_info2.metric(
+            "Vigência do Acesso até",
+            perfil_usuario.get("data_fim_fmt", "não informada"),
+        )
+        c_info3.metric(
+            "Status da Renovação",
+            "Não se aplica"
+            if perfil_usuario.get("vitalicio")
+            else ("Ativa (auto)" if perfil_usuario.get("renovacao_automatica") else "Cancelada"),
+        )
 
     st.divider()
 
@@ -1091,18 +1167,44 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
     if not pags:
         st.info("Nenhum pagamento registrado nesta conta até o momento.")
     else:
-        df_pags = pd.DataFrame(pags)[["data_pagamento", "forma_pagamento", "valor", "status", "fim_ciclo"]].copy()
-        df_pags["data_pagamento"] = df_pags["data_pagamento"].apply(formatar_data_br)
-        df_pags["fim_ciclo"] = df_pags["fim_ciclo"].apply(formatar_data_br)
-        df_pags["forma_pagamento"] = df_pags["forma_pagamento"].apply(rotulo_forma_pagamento)
-        df_pags["valor"] = df_pags["valor"].apply(
-            lambda v: f"R$ {float(v):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+        # Cartões HTML responsivos no lugar do dataframe estreito, que
+        # cortava o status ("Confirmad") em telas de 360px: uma linha
+        # por pagamento, com selo colorido para o status.
+        _FORMA_CURTA_PAG = {
+            "CREDIT_CARD": "Cartão",
+            "PIX": "Pix",
+            "DEBIT_ACCOUNT": "Débito em conta",
+            "BOLETO": "Boleto",
+        }
+        _STATUS_PAG = {
+            "CONFIRMED": ("Confirmado", "tz-badge-ok"),
+            "RECEIVED": ("Recebido", "tz-badge-ok"),
+            "PENDING": ("Pendente", "tz-badge-pend"),
+        }
+        _cards_pag = []
+        for _pag in pags:
+            _data_pag = formatar_data_br(_pag.get("data_pagamento"))
+            _forma_pag = _FORMA_CURTA_PAG.get(
+                str(_pag.get("forma_pagamento") or "").upper(),
+                rotulo_forma_pagamento(_pag.get("forma_pagamento")),
+            )
+            try:
+                _valor_pag = f"R$ {float(_pag.get('valor')):,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+            except Exception:
+                _valor_pag = str(_pag.get("valor") or "-")
+            _rotulo_status_pag, _classe_status_pag = _STATUS_PAG.get(
+                str(_pag.get("status") or "").upper(),
+                (str(_pag.get("status") or "-"), "tz-badge-outro"),
+            )
+            _cards_pag.append(
+                f'<div class="tz-pag-card"><span>{_data_pag}</span><span>·</span>'
+                f'<span>{_forma_pag}</span><span>·</span><span><b>{_valor_pag}</b></span>'
+                f'<span class="tz-badge {_classe_status_pag}">{_rotulo_status_pag}</span></div>'
+            )
+        st.markdown(
+            '<div class="tz-pag-lista">' + "".join(_cards_pag) + "</div>",
+            unsafe_allow_html=True,
         )
-        df_pags["status"] = df_pags["status"].replace(
-            {"CONFIRMED": "Confirmado", "RECEIVED": "Recebido", "PENDING": "Pendente"}
-        )
-        df_pags.columns = ["Data Pagamento", "Modalidade", "Valor", "Status", "Acesso Válido Até"]
-        st.dataframe(df_pags, use_container_width=True, hide_index=True)
 
 
 # ==============================================================================
@@ -1272,7 +1374,18 @@ if st.session_state["usuario"] is None:
         st.session_state["eh_pkce_code"] = False
         st.session_state["modo_auth"] = "redefinir_senha"
 
-    col_valor, col_centro = st.columns([1.08, 0.92], gap="large")
+    # No celular, herói e formulário empilham em sequência (containers
+    # um após o outro); no desktop, ficam lado a lado. Sem depender de
+    # regra global de CSS: usa o User-Agent, como a visão Leads já faz.
+    try:
+        _ua_login = str(st.context.headers.get("User-Agent", "")).lower()
+    except Exception:
+        _ua_login = ""
+    if any(_x_ua in _ua_login for _x_ua in ("android", "iphone", "ipad", "mobile")):
+        col_valor = st.container()
+        col_centro = st.container()
+    else:
+        col_valor, col_centro = st.columns([1.08, 0.92], gap="large")
     mascote_b64 = carregar_imagem_base64("torozin_login.png")
     with col_valor:
         mascote_html = (
@@ -1629,7 +1742,7 @@ else:
     _plano_curto = "Acesso expirado"
 col_titulo, col_sair = st.columns([5, 1])
 with col_titulo:
-    st.markdown("## Torozin")
+    st.header("Torozin", anchor=False)
     st.caption(f"**{_primeiro_nome}** · {_plano_curto}")
 with col_sair:
     if st.button("Sair", icon=":material/logout:", use_container_width=True):
@@ -2003,6 +2116,19 @@ _PALAVRAS_COM_ACENTO = {
     "REPRESENTACAO": "Representação", "SOLUCOES": "Soluções",
     "AGENCIA": "Agência", "SAO": "São", "JOAO": "João", "JOSE": "José",
     "ANDRE": "André", "VITORIA": "Vitória",
+    # Municípios do RJ sem acento na base (valem para {cidade}, resumo
+    # de filtro, cards e popups; os filtros internos seguem com o valor
+    # original da base, sem acento)
+    "NITEROI": "Niterói", "GONCALO": "Gonçalo", "IGUACU": "Iguaçu",
+    "PETROPOLIS": "Petrópolis", "MACAE": "Macaé",
+    "TERESOPOLIS": "Teresópolis", "NILOPOLIS": "Nilópolis",
+    "MARICA": "Maricá", "ITABORAI": "Itaboraí",
+    "SEROPEDICA": "Seropédica", "ITAGUAI": "Itaguaí", "MAGE": "Magé",
+    "TANGUA": "Tanguá", "QUISSAMA": "Quissamã", "FIDELIS": "Fidélis",
+    "ANTONIO": "Antônio", "PADUA": "Pádua", "MURIAE": "Muriaé",
+    "PORCIUNCULA": "Porciúncula", "SEBASTIAO": "Sebastião",
+    "TRES": "Três", "PARAIBA": "Paraíba", "PIRAI": "Piraí",
+    "VALENCA": "Valença",
 }
 
 
@@ -2275,6 +2401,9 @@ def limpar_filtros():
     st.session_state["f_socio"] = False
     st.session_state["f_prioridade_a"] = False
     st.session_state["f_ddd21"] = False
+    # Widgets novos da rodada 2: pills de modelos rápidos nascem limpos.
+    st.session_state["pills_modelos_rapidos"] = None
+    st.session_state.pop("_ultimo_pill_modelo", None)
     st.session_state.pop("termo_segmento", None)
     st.session_state.pop("modelo_cnae_codigos", None)
     st.session_state.pop("modelo_nome", None)
@@ -2291,13 +2420,20 @@ def limpar_filtros():
     st.session_state["cnpj_selecionado_tabela"] = None
 
 
-def alternar_flag_filtro(chave):
-    # Botao toggle no lugar do checkbox: no celular real o toque na
-    # caixinha nao marcava. O estado continua nas mesmas chaves
-    # f_celular, f_socio e f_prioridade_a, entao modelos rapidos,
-    # limpar filtros e voltar para fila seguem funcionando igual.
-    st.session_state[chave] = not bool(st.session_state.get(chave, False))
-    st.session_state["pagina_leads"] = 1
+def _remover_modelo_rapido():
+    # Callback do botão "Remover modelo": roda antes dos widgets, então
+    # pode limpar também a seleção das pills de modelos rápidos.
+    st.session_state.pop("termo_segmento", None)
+    st.session_state.pop("modelo_cnae_codigos", None)
+    st.session_state.pop("modelo_nome", None)
+    st.session_state["pills_modelos_rapidos"] = None
+    st.session_state.pop("_ultimo_pill_modelo", None)
+
+
+def _selecionar_lead_card(cnpj_lead: str):
+    # Botão Atender dos cards da visão Leads (modo Cards): só marca o
+    # lead; o painel Atendimento sincroniza pelo cnpj_selecionado_tabela.
+    st.session_state["cnpj_selecionado_tabela"] = cnpj_lead
 
 
 def atender_lead_da_fila(cnpj_lead: str):
@@ -2579,25 +2715,40 @@ def aplicar_modelo_busca(termo=None, abertura="Todas as Datas", nome_modelo=None
 # persiste entre reruns. Fila do dia, Leads e Mapa usam os filtros;
 # Mensagem e Plano abrem limpas, sem o bloco de filtros.
 _OPCOES_VISAO = ["Fila do dia", "Leads", "Mapa", "Mensagem", "Plano"]
+
+
+def _rotulo_visao(_valor_visao):
+    # Rótulo curto só na navegação: o valor interno continua
+    # "Fila do dia" (callbacks e o título dentro da visão usam ele).
+    return "Fila" if _valor_visao == "Fila do dia" else _valor_visao
+
+
 if "visao_atual" not in st.session_state:
     st.session_state["visao_atual"] = "Fila do dia"
 if hasattr(st, "segmented_control"):
     st.segmented_control(
         "Navegação principal", _OPCOES_VISAO,
+        format_func=_rotulo_visao,
         key="visao_atual", label_visibility="collapsed",
     )
 else:
     st.radio(
         "Navegação principal", _OPCOES_VISAO,
+        format_func=_rotulo_visao,
         key="visao_atual", horizontal=True, label_visibility="collapsed",
     )
 visao_atual = st.session_state.get("visao_atual") or "Fila do dia"
 _mostrar_filtros = visao_atual in ("Fila do dia", "Leads", "Mapa")
 
 if _mostrar_filtros:
+    # Pendência do fallback "modelo sem celular": desliga a flag antes
+    # de qualquer widget de filtro nascer neste rerun (a chave virou
+    # chave de widget com o st.toggle da rodada 2).
+    if st.session_state.pop("_pendente_desligar_celular", False):
+        st.session_state["f_celular"] = False
     st.caption("Comece por um modelo rápido (depois ajuste bairro e filtros):")
-    # Rótulos curtos nos botões: o nome completo do modelo segue guardado em
-    # modelo_nome (banner e alertas), mas o botão nunca trunca com "...".
+    # Rótulos curtos nas pills: o nome completo do modelo segue guardado
+    # em modelo_nome (banner e alertas), mas a pill nunca trunca com "...".
     _ROTULOS_CURTOS_MODELOS = {
         "Restaurantes e bares": "Restaurantes",
         "Clínicas e saúde": "Clínicas",
@@ -2606,35 +2757,48 @@ if _mostrar_filtros:
         "Oficinas e autopeças": "Oficinas",
         "Pet shops e veterinárias": "Pet shops",
     }
-    _cols_modelos = st.columns(len(MODELOS_BUSCA) + 1)
-    for _i, (_nome_modelo, _termo_modelo) in enumerate(MODELOS_BUSCA.items()):
-        if _cols_modelos[_i].button(_ROTULOS_CURTOS_MODELOS.get(_nome_modelo, _nome_modelo), key=f"modelo_{_i}", use_container_width=True):
-            aplicar_modelo_busca(termo=_termo_modelo, nome_modelo=_nome_modelo, codigos=MODELOS_CNAE.get(_nome_modelo))
-    if _cols_modelos[-1].button("Recém-abertas", key="modelo_recentes", use_container_width=True):
-        aplicar_modelo_busca(abertura="Últimos 90 dias")
+    # Modelos rápidos em pills compactos: quebram em 2 ou 3 linhas
+    # curtas no celular, em vez de 7 botões gigantes empilhados.
+    # A pill selecionada aplica o modelo uma única vez (guarda em
+    # _ultimo_pill_modelo); desselecionar libera para aplicar de novo.
+    _mapa_pills_modelos = {
+        _ROTULOS_CURTOS_MODELOS.get(_n, _n): (_n, _t)
+        for _n, _t in MODELOS_BUSCA.items()
+    }
+    _opcoes_pills_modelos = list(_mapa_pills_modelos.keys()) + ["Recém-abertas"]
+    _sel_modelo_pill = st.pills(
+        "Modelos rápidos", _opcoes_pills_modelos,
+        selection_mode="single", key="pills_modelos_rapidos",
+        label_visibility="collapsed",
+    )
+    if _sel_modelo_pill and st.session_state.get("_ultimo_pill_modelo") != _sel_modelo_pill:
+        st.session_state["_ultimo_pill_modelo"] = _sel_modelo_pill
+        if _sel_modelo_pill == "Recém-abertas":
+            aplicar_modelo_busca(abertura="Últimos 90 dias")
+        else:
+            _nome_pill, _termo_pill = _mapa_pills_modelos[_sel_modelo_pill]
+            aplicar_modelo_busca(termo=_termo_pill, nome_modelo=_nome_pill, codigos=MODELOS_CNAE.get(_nome_pill))
+    elif not _sel_modelo_pill:
+        st.session_state["_ultimo_pill_modelo"] = None
     if st.session_state.get("termo_segmento"):
         _c_termo, _c_limpar_termo = st.columns([4, 1])
         if st.session_state.get("modelo_cnae_codigos"):
             _c_termo.info(f"Modelo rápido ativo: {st.session_state.get('modelo_nome') or 'segmento'} (por código CNAE).")
         else:
             _c_termo.info(f"Modelo rápido ativo: {st.session_state['termo_segmento'].replace('|', ', ')}.")
-        if _c_limpar_termo.button("Remover modelo", key="remover_modelo"):
-            st.session_state.pop("termo_segmento", None)
-            st.session_state.pop("modelo_cnae_codigos", None)
-            st.session_state.pop("modelo_nome", None)
-            st.rerun()
+        _c_limpar_termo.button("Remover modelo", key="remover_modelo", on_click=_remover_modelo_rapido)
 
     # --- BARRA DE FILTROS COMPACTA (PC E CELULAR) ---
     # Resumo compacto do filtro ativo, acima dos campos, para o usuário
     # saber o que está valendo sem abrir cada seletor.
     _resumo_filtro = []
     _lbl_mun_resumo = st.session_state.get(_fk("f_municipio"))
-    _resumo_filtro.append(str(_lbl_mun_resumo).rsplit(" (", 1)[0] if _lbl_mun_resumo else "Rio de Janeiro")
+    _resumo_filtro.append(formatar_nome_pt(str(_lbl_mun_resumo).rsplit(" (", 1)[0]) if _lbl_mun_resumo else "Rio de Janeiro")
     _lbl_bai_resumo = st.session_state.get(_fk("f_bairro"), "Todos")
     if _lbl_bai_resumo != "Todos":
-        _resumo_filtro.append(str(_lbl_bai_resumo).rsplit(" (", 1)[0])
+        _resumo_filtro.append(formatar_nome_pt(str(_lbl_bai_resumo).rsplit(" (", 1)[0]))
     if st.session_state.get("modelo_nome"):
-        _resumo_filtro.append(str(st.session_state["modelo_nome"]))
+        _resumo_filtro.append(formatar_nome_pt(str(st.session_state["modelo_nome"])))
     if bool(st.session_state.get("f_celular", False)):
         _resumo_filtro.append("só celular")
     if bool(st.session_state.get("f_prioridade_a", False)):
@@ -2654,34 +2818,12 @@ if _mostrar_filtros:
             bairro_label = st.selectbox("Bairro", options=opcoes_bairros, key=_fk("f_bairro"))
             bairro_selecionado = bairro_label.rsplit(" (", 1)[0] if bairro_label != "Todos" else "Todos"
 
-        col_seg, col_rec = st.columns([1.8, 1.2])
+        col_seg, col_busca = st.columns([1.8, 1.2])
         with col_seg:
             atividade_selecionada = st.selectbox(
                 "Segmento / Atividade Principal (CNAE)",
                 ["Todas"] + listar_opcoes_distintas("atividade_principal", cidade_selecionada, bairro_selecionado),
                 key=_fk("f_atividade"),
-            )
-        with col_rec:
-            filtro_abertura = st.selectbox(
-                "Recém-Abertas", options=[
-                    "Todas as Datas",
-                    "Últimos 30 dias",
-                    "Últimos 60 dias",
-                    "Últimos 90 dias",
-                    "Últimos 6 meses",
-                    "Abertas este ano"
-                ], key=_fk("f_abertura")
-            )
-
-        col_st, col_busca = st.columns([1.2, 1.8])
-        with col_st:
-            filtro_contato = st.selectbox(
-                "Meus Contatos (Status)", options=[
-                    "Todos",
-                    "Apenas Não Contatados",
-                    "Retornos Pendentes (Hoje/Atrasados)",
-                    "Apenas Já Contatados"
-                ], key=_fk("f_status")
             )
         with col_busca:
             busca_texto = st.text_input(
@@ -2689,28 +2831,56 @@ if _mostrar_filtros:
                 placeholder="Digite nome, sócio ou número de CNPJ...", key=_fk("f_busca")
             ).strip()
 
-        # Flags como botões toggle (o toque no checkbox falhava no celular).
-        # No Rio de Janeiro entra a flag extra "Somente DDD 21": telefones de
-        # outros DDDs vêm do cadastro oficial da empresa na Receita Federal.
+        # Filtros curtos em pills: toque direto, sem abrir o teclado
+        # virtual do celular (o selectbox pesquisável disparava o
+        # teclado e cobria metade da tela). Selectbox continua só nas
+        # listas grandes: Município, Bairro e CNAE. O valor guardado é
+        # a mesma string de antes, então limpar filtros, modelos
+        # rápidos e o resumo seguem compatíveis. Desselecionar a pill
+        # volta ao padrão (guarda local com "or").
+        if _fk("f_abertura") not in st.session_state:
+            st.session_state[_fk("f_abertura")] = "Todas as Datas"
+        filtro_abertura = st.pills(
+            "Recém-Abertas", options=[
+                "Todas as Datas",
+                "Últimos 30 dias",
+                "Últimos 60 dias",
+                "Últimos 90 dias",
+                "Últimos 6 meses",
+                "Abertas este ano"
+            ], key=_fk("f_abertura")
+        ) or "Todas as Datas"
+        if _fk("f_status") not in st.session_state:
+            st.session_state[_fk("f_status")] = "Todos"
+        filtro_contato = st.pills(
+            "Meus Contatos (Status)", options=[
+                "Todos",
+                "Apenas Não Contatados",
+                "Retornos Pendentes (Hoje/Atrasados)",
+                "Apenas Já Contatados"
+            ], key=_fk("f_status")
+        ) or "Todos"
+
+        # Flags como st.toggle nativo: o mesmo switch do "Habilitar
+        # mensagem inicial automática" da visão Mensagem. O estado segue
+        # nas mesmas chaves (f_celular, f_socio, f_prioridade_a e
+        # f_ddd21), então modelos rápidos, limpar filtros, voltar para
+        # fila e as condições da busca não mudam. No Rio de Janeiro
+        # entra a flag extra "Somente DDD 21".
         _flags_filtro = [
-            ("f_celular", "btn_flag_celular", "Somente Celular/WhatsApp"),
-            ("f_socio", "btn_flag_socio", "Somente Sócio"),
-            ("f_prioridade_a", "btn_flag_prioridade_a", "Somente Prioridade A"),
+            ("f_celular", "Somente Celular/WhatsApp", None),
+            ("f_socio", "Somente Sócio", None),
+            ("f_prioridade_a", "Somente Prioridade A", None),
         ]
         if cidade_selecionada == "Rio de Janeiro":
-            _flags_filtro.append(("f_ddd21", "btn_flag_ddd21", "Somente DDD 21"))
+            _flags_filtro.append((
+                "f_ddd21", "Somente DDD 21",
+                "Telefones com outros DDDs vêm do cadastro oficial da empresa na Receita Federal.",
+            ))
         _cols_flags = st.columns(len(_flags_filtro))
-        for _col_flag, (_chave_flag, _chave_botao, _rotulo_flag) in zip(_cols_flags, _flags_filtro):
-            _ativa = bool(st.session_state.get(_chave_flag, False))
+        for _col_flag, (_chave_flag, _rotulo_flag, _ajuda_flag) in zip(_cols_flags, _flags_filtro):
             with _col_flag:
-                st.button(
-                    f"{'✓' if _ativa else '○'} {_rotulo_flag}",
-                    key=_chave_botao,
-                    type="primary" if _ativa else "secondary",
-                    use_container_width=True,
-                    on_click=alternar_flag_filtro,
-                    args=(_chave_flag,),
-                )
+                st.toggle(_rotulo_flag, key=_chave_flag, help=_ajuda_flag)
         somente_celular = bool(st.session_state.get("f_celular", False))
         somente_com_socio = bool(st.session_state.get("f_socio", False))
         somente_prioridade_a = bool(st.session_state.get("f_prioridade_a", False))
@@ -2904,8 +3074,8 @@ else:
         cidade_selecionada = _municipios_ss[0][0] if _municipios_ss else "Rio de Janeiro"
     _lbl_bairro_ss = st.session_state.get(_fk("f_bairro"), "Todos")
     bairro_selecionado = "Todos" if _lbl_bairro_ss == "Todos" else str(_lbl_bairro_ss).rsplit(" (", 1)[0]
-    filtro_contato = st.session_state.get(_fk("f_status"), "Todos")
-    filtro_abertura = st.session_state.get(_fk("f_abertura"), "Todas as Datas")
+    filtro_contato = st.session_state.get(_fk("f_status")) or "Todos"
+    filtro_abertura = st.session_state.get(_fk("f_abertura")) or "Todas as Datas"
     busca_logradouro = str(st.session_state.get(_fk("f_rua"), "") or "").strip()
     busca_texto = str(st.session_state.get(_fk("f_busca"), "") or "").strip()
     somente_celular = bool(st.session_state.get("f_celular", False))
@@ -3214,7 +3384,11 @@ if _idx_cond_segmento is not None and _termos_modelo:
             _total_sem_cel = 0
         if _total_sem_cel and int(_total_sem_cel) > 0:
             condicoes = _cond_sem_cel
-            st.session_state["f_celular"] = False
+            # Rodada 2: f_celular virou chave de widget (st.toggle) e
+            # não pode ser escrita no corpo depois que o toggle já foi
+            # desenhado neste rerun. Marca a pendência e o desligamento
+            # é aplicado no início do próximo rerun, antes dos filtros.
+            st.session_state["_pendente_desligar_celular"] = True
             st.session_state["modelo_sem_celular"] = True
 
 clausula_where = " AND ".join(condicoes)
@@ -3237,15 +3411,28 @@ def _fmt_compacto(numero) -> str:
 
 
 if _mostrar_filtros:
-    m1, m2, m3, m4 = st.columns(4)
     if st.session_state.get("modelo_busca_ampliada"):
         st.info("A busca pela frase completa do modelo não encontrou empresas nesta base, então ampliei automaticamente para as palavras principais do segmento.")
     if st.session_state.get("modelo_sem_celular"):
         st.info("Neste segmento, nenhuma empresa com celular válido apareceu junto dos demais filtros, então desliguei o filtro Somente Celular para mostrar as empresas encontradas.")
-    m1.metric("Filtradas", _fmt_compacto(total_filtrado), help=f"{int(total_filtrado):,}".replace(",", ".") + " empresas no filtro atual")
-    m2.metric("Contatados", f"{len(df_contatos):,}".replace(",", "."))
-    m3.metric("Retornos hoje", f"{len(cnpjs_retorno_pendente):,}".replace(",", "."))
-    m4.metric("Fechados", f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()) if not df_contatos.empty else 0:,}".replace(",", "."))
+    # KPIs em grade CSS própria (.tz-kpis): 4 colunas no desktop e
+    # 2x2 no celular, sem depender de st.columns. O número exato de
+    # Filtradas fica no title (tooltip) do primeiro cartão.
+    _kpi_filtradas_exato = f"{int(total_filtrado):,}".replace(",", ".") + " empresas no filtro atual"
+    _kpi_contatados = f"{len(df_contatos):,}".replace(",", ".")
+    _kpi_retornos = f"{len(cnpjs_retorno_pendente):,}".replace(",", ".")
+    _kpi_fechados = f"{int((df_contatos['status'] == 'Fechado / Cliente').sum()) if not df_contatos.empty else 0:,}".replace(",", ".")
+    st.markdown(
+        f"""
+        <div class="tz-kpis">
+          <div class="tz-kpi" title="{_kpi_filtradas_exato}"><div class="tz-kpi-rotulo">Filtradas</div><div class="tz-kpi-valor">{_fmt_compacto(total_filtrado)}</div></div>
+          <div class="tz-kpi"><div class="tz-kpi-rotulo">Contatados</div><div class="tz-kpi-valor">{_kpi_contatados}</div></div>
+          <div class="tz-kpi"><div class="tz-kpi-rotulo">Retornos hoje</div><div class="tz-kpi-valor">{_kpi_retornos}</div></div>
+          <div class="tz-kpi"><div class="tz-kpi-rotulo">Fechados</div><div class="tz-kpi-valor">{_kpi_fechados}</div></div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
 if _mostrar_filtros:
     with st.expander("Como começar em 60 segundos", expanded=False):
@@ -3329,9 +3516,9 @@ if visao_atual == "Mapa":
         lat_centro, lon_centro = _ponto_ativo_mapa
         zoom_inicial = max(zoom_inicial, 16)
 
-    # Tiles do OpenStreetMap: não exigem chave de API (os tiles gratuitos da
-    # CARTO/CartoDB passaram a exibir "API KEY REQUIRED" sem chave).
-    mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="OpenStreetMap")
+    # Basemap limpo e editorial (CartoDB positron, cinza claro):
+    # combina com o off-white da marca e destaca clusters e pins.
+    mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="CartoDB positron")
 
     if raio_km_valor is not None:
         folium.Marker(
@@ -3380,7 +3567,7 @@ if visao_atual == "Mapa":
     retorno_mapa = st_folium(
         mapa,
         use_container_width=True,
-        height=520,
+        height=420,
         key=f"mapa_leads_folium__g{st.session_state.get('filtros_gen', 0)}",
         returned_objects=["last_object_clicked"]
     )
@@ -3521,12 +3708,36 @@ elif visao_atual == "Leads":
 
         df_previa.drop(columns=["score_pts", "distancia_km"], inplace=True)
 
-    col_tabela, col_atendimento = st.columns([1.45, 1])
+    # No celular, lista e atendimento empilham em sequência (o
+    # atendimento nasce abaixo da lista); no desktop, lado a lado.
+    # Usa o User-Agent já lido no início desta visão, sem regra
+    # global de CSS.
+    if _eh_celular:
+        col_tabela = st.container()
+        col_atendimento = st.container()
+    else:
+        col_tabela, col_atendimento = st.columns([1.45, 1])
 
     with col_tabela:
         st.subheader(f"Leads ({total_tabela:,})".replace(",", "."))
         if int(total_tabela) > 500:
             st.caption("Dica: filtre por bairro ou segmento para montar uma lista diária acionável.")
+        # Visualização Cards ou Tabela: Cards é o padrão (compactos e
+        # de 1 toque no celular, sem tabela espremida); a tabela
+        # completa continua a 1 toque na opção Tabela.
+        if "visao_leads_modo" not in st.session_state:
+            st.session_state["visao_leads_modo"] = "Cards"
+        if hasattr(st, "segmented_control"):
+            st.segmented_control(
+                "Visualização", ["Cards", "Tabela"],
+                key="visao_leads_modo", label_visibility="collapsed",
+            )
+        else:
+            st.radio(
+                "Visualização", ["Cards", "Tabela"],
+                key="visao_leads_modo", horizontal=True, label_visibility="collapsed",
+            )
+        _modo_leads = st.session_state.get("visao_leads_modo") or "Cards"
         _col_linhas, _col_visao = st.columns(2)
         with _col_linhas:
             st.selectbox(
@@ -3535,10 +3746,13 @@ elif visao_atual == "Leads":
                 on_change=lambda: st.session_state.__setitem__("pagina_leads", 1),
             )
         with _col_visao:
-            st.selectbox(
-                "Colunas da tabela", options=["Completa", "Enxuta (celular)"],
-                key="visao_colunas_leads",
-            )
+            if _modo_leads == "Tabela":
+                st.selectbox(
+                    "Colunas da tabela", options=["Completa", "Enxuta (celular)"],
+                    key="visao_colunas_leads",
+                )
+            else:
+                st.caption("Cards compactos: toque em Atender para abrir o lead no atendimento.")
         inicio_item = offset_atual + 1 if total_tabela > 0 else 0
         fim_item = min(offset_atual + len(df_previa), int(total_tabela))
         st.caption(
@@ -3564,61 +3778,91 @@ elif visao_atual == "Leads":
             else:
                 df_exibicao = df_previa
 
-        altura_tabela_dinamica = min(960, max(180, (len(df_previa) + 1) * 35 + 12))
+        linhas_selecionadas = []
+        if _modo_leads == "Cards":
+            # Cards compactos de 1 toque: nome em capitalização natural,
+            # bairro, telefone, prioridade e status, com Atender direto
+            # (o painel Atendimento sincroniza pelo CNPJ selecionado).
+            if not df_previa.empty:
+                for _, _row_card in df_previa.iterrows():
+                    with st.container(border=True):
+                        st.markdown(f"**{formatar_nome_pt(_row_card['Empresa'])}**")
+                        st.caption(
+                            f"{formatar_nome_pt(_row_card['Bairro'])} · {_row_card['Telefone']} · "
+                            f"Prioridade {_row_card['Prioridade']} · {_row_card['Status']}"
+                        )
+                        st.button(
+                            "Atender", key=f"atender_card_{_row_card['CNPJ']}",
+                            on_click=_selecionar_lead_card, args=(_row_card["CNPJ"],),
+                            use_container_width=True,
+                        )
+        else:
+            altura_tabela_dinamica = min(960, max(180, (len(df_previa) + 1) * 35 + 12))
 
-        evento_tabela = st.dataframe(
-            df_exibicao,
-            use_container_width=True,
-            height=altura_tabela_dinamica,
-            hide_index=True,
-            on_select="rerun",
-            selection_mode="single-row",
-            key=f"tabela_leads_p{pagina_atual}_{ITENS_POR_PAGINA}_{st.session_state.get('visao_colunas_leads', 'Completa')}",
-            column_config={
-                "Empresa": st.column_config.TextColumn("Empresa", width=190),
-                "Prioridade": st.column_config.TextColumn("Prioridade", width=86),
-                "Status": st.column_config.TextColumn("Status", width=82),
-                "Contato": st.column_config.TextColumn("Contato", width=80),
-                "Retorno": st.column_config.TextColumn("Retorno", width=80),
-                "Obs.": st.column_config.TextColumn("Obs.", width=110),
-                "Dist.": st.column_config.TextColumn("Dist.", width=75),
-                "Sócio-Administrador": st.column_config.TextColumn("Sócio", width=160),
-                "Telefone": st.column_config.TextColumn("Telefone", width=115),
-                "Endereço Completo": st.column_config.TextColumn("Endereço", width=230),
-                "Abertura": st.column_config.TextColumn("Abertura", width=90),
-                "Atividade Principal": st.column_config.TextColumn("Atividade", width=200),
-                "Porte / Regime": st.column_config.TextColumn("Porte", width=110),
-                "Natureza Jurídica": st.column_config.TextColumn("Natureza", width=160),
-                "Capital Social": st.column_config.TextColumn("Capital", width=100),
-                "CNPJ": st.column_config.TextColumn("CNPJ", width=135),
-                "Bairro": st.column_config.TextColumn("Bairro", width=120),
-                "Município": st.column_config.TextColumn("Município", width=120),
-            },
-        )
+            # Cópia só de exibição com nomes em capitalização natural;
+            # df_previa (seleção e atendimento) segue com os dados
+            # originais da base.
+            _df_tabela = df_exibicao.copy()
+            if "Empresa" in _df_tabela.columns:
+                _df_tabela["Empresa"] = _df_tabela["Empresa"].apply(formatar_nome_pt)
+            if "Sócio-Administrador" in _df_tabela.columns:
+                _df_tabela["Sócio-Administrador"] = _df_tabela["Sócio-Administrador"].apply(formatar_nome_pt)
 
-        c_pag1, c_pag2, c_pag3, c_pag4 = st.columns([1, 1.3, 1.3, 1])
-        with c_pag1:
-            if st.button("⏮", key="btn_pag_primeira", disabled=(pagina_atual <= 1), use_container_width=True):
-                st.session_state["pagina_leads"] = 1
-                st.session_state["cnpj_selecionado_tabela"] = None
-                st.rerun()
-        with c_pag2:
-            if st.button("◀ Anterior", key="btn_pag_anterior", disabled=(pagina_atual <= 1), use_container_width=True):
-                st.session_state["pagina_leads"] = pagina_atual - 1
-                st.session_state["cnpj_selecionado_tabela"] = None
-                st.rerun()
-        with c_pag3:
-            if st.button("Próxima ▶", key="btn_pag_proxima", disabled=(pagina_atual >= total_paginas), use_container_width=True):
-                st.session_state["pagina_leads"] = pagina_atual + 1
-                st.session_state["cnpj_selecionado_tabela"] = None
-                st.rerun()
-        with c_pag4:
-            if st.button("⏭", key="btn_pag_ultima", disabled=(pagina_atual >= total_paginas), use_container_width=True):
-                st.session_state["pagina_leads"] = total_paginas
-                st.session_state["cnpj_selecionado_tabela"] = None
-                st.rerun()
+            evento_tabela = st.dataframe(
+                _df_tabela,
+                use_container_width=True,
+                height=altura_tabela_dinamica,
+                hide_index=True,
+                on_select="rerun",
+                selection_mode="single-row",
+                key=f"tabela_leads_p{pagina_atual}_{ITENS_POR_PAGINA}_{st.session_state.get('visao_colunas_leads', 'Completa')}",
+                column_config={
+                    "Empresa": st.column_config.TextColumn("Empresa", width=190),
+                    "Prioridade": st.column_config.TextColumn("Prioridade", width=86),
+                    "Status": st.column_config.TextColumn("Status", width=82),
+                    "Contato": st.column_config.TextColumn("Contato", width=80),
+                    "Retorno": st.column_config.TextColumn("Retorno", width=80),
+                    "Obs.": st.column_config.TextColumn("Obs.", width=110),
+                    "Dist.": st.column_config.TextColumn("Dist.", width=75),
+                    "Sócio-Administrador": st.column_config.TextColumn("Sócio", width=160),
+                    "Telefone": st.column_config.TextColumn("Telefone", width=115),
+                    "Endereço Completo": st.column_config.TextColumn("Endereço", width=230),
+                    "Abertura": st.column_config.TextColumn("Abertura", width=90),
+                    "Atividade Principal": st.column_config.TextColumn("Atividade", width=200),
+                    "Porte / Regime": st.column_config.TextColumn("Porte", width=110),
+                    "Natureza Jurídica": st.column_config.TextColumn("Natureza", width=160),
+                    "Capital Social": st.column_config.TextColumn("Capital", width=100),
+                    "CNPJ": st.column_config.TextColumn("CNPJ", width=135),
+                    "Bairro": st.column_config.TextColumn("Bairro", width=120),
+                    "Município": st.column_config.TextColumn("Município", width=120),
+                },
+            )
+            linhas_selecionadas = evento_tabela.selection.rows if evento_tabela and hasattr(evento_tabela, "selection") else []
 
-        linhas_selecionadas = evento_tabela.selection.rows if evento_tabela and hasattr(evento_tabela, "selection") else []
+        # Paginação em 1 linha fixa: o container tz_paginacao vira uma
+        # grade de 4 colunas iguais via CSS, em qualquer largura.
+        with st.container(key="tz_paginacao"):
+            c_pag1, c_pag2, c_pag3, c_pag4 = st.columns(4)
+            with c_pag1:
+                if st.button("⏮", key="btn_pag_primeira", disabled=(pagina_atual <= 1), use_container_width=True):
+                    st.session_state["pagina_leads"] = 1
+                    st.session_state["cnpj_selecionado_tabela"] = None
+                    st.rerun()
+            with c_pag2:
+                if st.button("◀ Ant.", key="btn_pag_anterior", disabled=(pagina_atual <= 1), use_container_width=True):
+                    st.session_state["pagina_leads"] = pagina_atual - 1
+                    st.session_state["cnpj_selecionado_tabela"] = None
+                    st.rerun()
+            with c_pag3:
+                if st.button("Próx. ▶", key="btn_pag_proxima", disabled=(pagina_atual >= total_paginas), use_container_width=True):
+                    st.session_state["pagina_leads"] = pagina_atual + 1
+                    st.session_state["cnpj_selecionado_tabela"] = None
+                    st.rerun()
+            with c_pag4:
+                if st.button("⏭", key="btn_pag_ultima", disabled=(pagina_atual >= total_paginas), use_container_width=True):
+                    st.session_state["pagina_leads"] = total_paginas
+                    st.session_state["cnpj_selecionado_tabela"] = None
+                    st.rerun()
         if linhas_selecionadas and not df_previa.empty:
             idx_sel = linhas_selecionadas[0]
             if idx_sel < len(df_previa):
@@ -3636,7 +3880,7 @@ elif visao_atual == "Leads":
 
         if not df_previa.empty:
             opcoes_leads = [
-                f"{row['CNPJ']} | {row['Empresa']} ({row['Telefone']})"
+                f"{row['CNPJ']} | {formatar_nome_pt(row['Empresa'])} ({row['Telefone']})"
                 for _, row in df_previa.iterrows()
             ]
 
@@ -3719,7 +3963,7 @@ elif visao_atual == "Leads":
                 <div style="font-family: sans-serif;">
                     <div class="lead-info-row" style="font-size: 16px; font-weight: 700; color: #0F172A; margin-bottom: 2px;">
                         {SVG_EMPRESA}
-                        <span>{linha_cliente['Empresa']}</span>
+                        <span>{formatar_nome_pt(linha_cliente['Empresa'])}</span>
                     </div>
                     <div style="font-size: 12px; color: #64748B; margin-bottom: 10px; padding-left: 24px;">
                         CNPJ: <b>{linha_cliente['CNPJ']}</b> &nbsp;|&nbsp; Abertura: <b>{linha_cliente['Abertura']}</b> &nbsp;|&nbsp; Prioridade Torozin: <b>{linha_cliente['Prioridade']}</b><br>
@@ -3727,7 +3971,7 @@ elif visao_atual == "Leads":
                     </div>
                     <div class="lead-info-row">
                         {SVG_USER}
-                        <span><b>Sócio:</b> {linha_cliente['Sócio-Administrador']}</span>
+                        <span><b>Sócio:</b> {formatar_nome_pt(linha_cliente['Sócio-Administrador'])}</span>
                     </div>
                     <div class="lead-info-row">
                         {SVG_PHONE}
@@ -3735,11 +3979,11 @@ elif visao_atual == "Leads":
                     </div>
                     <div class="lead-info-row">
                         {SVG_BRIEFCASE}
-                        <span><b>Atividade:</b> {linha_cliente['Atividade Principal']}</span>
+                        <span><b>Atividade:</b> {formatar_nome_pt(linha_cliente['Atividade Principal'])}</span>
                     </div>
                     <div class="lead-info-row">
                         {SVG_PIN}
-                        <span><b>Endereço:</b> {linha_cliente['Endereço Completo']}</span>
+                        <span><b>Endereço:</b> {formatar_nome_pt(linha_cliente['Endereço Completo'])}</span>
                     </div>
                     <div class="acoes-grid">
                         {botao_wpp_html}
@@ -3810,10 +4054,15 @@ elif visao_atual == "Leads":
                             st.session_state["cnpj_selecionado_tabela"] = cnpj_novo_grp
                             st.rerun()
 
-            agendar_retorno = botao_toggle_confirmacao(
-                f"agendar_retorno_{cnpj_atual_form}",
+            # Toggle nativo (rodada 2): mesmo switch dos demais. O
+            # padrão inicial continua sendo "ligado" quando já existe
+            # retorno salvo para este lead.
+            _chave_agendar = f"agendar_retorno_{cnpj_atual_form}"
+            if _chave_agendar not in st.session_state:
+                st.session_state[_chave_agendar] = retorno_anterior_date is not None
+            agendar_retorno = st.toggle(
                 "Agendar data de retorno (follow-up)",
-                padrao=(retorno_anterior_date is not None),
+                key=_chave_agendar,
             )
             with st.form(key=f"form_contato_{cnpj_atual_form}"):
                 status_escolhido = st.selectbox(
@@ -3826,7 +4075,7 @@ elif visao_atual == "Leads":
                     value=retorno_anterior_date if retorno_anterior_date else date.today(),
                     format="DD/MM/YYYY",
                     disabled=not agendar_retorno,
-                    help="Só fica ativo quando o botão Agendar data de retorno (follow-up), acima, está ligado.",
+                    help="Só fica ativo quando o Agendar data de retorno (follow-up), acima, está ligado.",
                 )
                 obs_texto = st.text_area(
                     "Observação Privada",
@@ -3869,9 +4118,6 @@ elif visao_atual == "Mensagem":
     if "wpp_habilitado_input" not in st.session_state:
         st.session_state["wpp_habilitado_input"] = bool(config_wpp.get("habilitado", True))
 
-    def _aplicar_modelo_wpp(texto_modelo):
-        st.session_state["wpp_template_input"] = texto_modelo
-
     def _salvar_mensagem_padrao():
         _nova = {
             "habilitado": bool(st.session_state.get("wpp_habilitado_input", True)),
@@ -3895,17 +4141,27 @@ elif visao_atual == "Mensagem":
         )
 
         st.markdown("**Modelos prontos** (toque para preencher o texto e edite como quiser):")
-        _cols_modelos_wpp = st.columns(len(_MODELOS_WPP))
-        for _col_mw, (_nome_mw, _texto_mw) in zip(_cols_modelos_wpp, _MODELOS_WPP):
-            _col_mw.button(
-                _nome_mw, key=f"modelo_wpp_{_nome_mw}", use_container_width=True,
-                on_click=_aplicar_modelo_wpp, args=(_texto_mw,),
-            )
+        # Pills compactos no lugar de 3 botões gigantes empilhados.
+        # A pill escolhida preenche o texto uma única vez (guarda em
+        # _ultimo_pill_wpp); a escrita acontece antes do text_area ser
+        # desenhado neste rerun, então o valor novo já nasce no campo.
+        _sel_modelo_wpp = st.pills(
+            "Modelos prontos",
+            [_nome_mw for _nome_mw, _ in _MODELOS_WPP],
+            selection_mode="single",
+            key="pills_modelos_wpp",
+            label_visibility="collapsed",
+        )
+        if _sel_modelo_wpp and st.session_state.get("_ultimo_pill_wpp") != _sel_modelo_wpp:
+            st.session_state["_ultimo_pill_wpp"] = _sel_modelo_wpp
+            st.session_state["wpp_template_input"] = dict(_MODELOS_WPP)[_sel_modelo_wpp]
+        elif not _sel_modelo_wpp:
+            st.session_state["_ultimo_pill_wpp"] = None
 
         wpp_template_ui = st.text_area(
             "Texto da mensagem inicial",
             key="wpp_template_input",
-            height=130,
+            height=200,
             disabled=not wpp_habilitado_ui,
             help="Use as variáveis {empresa}, {socio}, {bairro} e {cidade} para personalizar cada envio automaticamente."
         )
@@ -3983,21 +4239,25 @@ elif visao_atual == "Fila do dia":
     else:
         for _i_fila, _lead_fila in df_fila.iterrows():
             with st.container(border=True):
-                _col_info, _col_wpp, _col_atender = st.columns([4, 1.2, 1.2])
-                _col_info.markdown(
-                    f"**{_lead_fila['Empresa']}**  \n"
+                # Nomes em capitalização natural só na exibição; o link
+                # e o atendimento seguem com os dados originais.
+                st.markdown(
+                    f"**{formatar_nome_pt(_lead_fila['Empresa'])}**  \n"
                     f"Prioridade A · {int(_lead_fila['score_pts'])} pontos · "
-                    f"{_lead_fila['Bairro']}, {_lead_fila['Município']} · Sócio: {_lead_fila['Sócio']}"
+                    f"{formatar_nome_pt(_lead_fila['Bairro'])}, {formatar_nome_pt(_lead_fila['Município'])} · Sócio: {formatar_nome_pt(_lead_fila['Sócio'])}"
                 )
                 _link_wpp_fila = montar_link_whatsapp(
                     _lead_fila["Telefone"], _lead_fila["Empresa"],
                     _lead_fila["Sócio"], _lead_fila["Bairro"], _lead_fila["Município"],
                 )
+                # Botões enxutos lado a lado (metade da largura cada),
+                # confortáveis no celular e no desktop.
+                _col_wpp_fila, _col_atender_fila = st.columns(2)
                 if _link_wpp_fila:
-                    _col_wpp.markdown(f'<a href="{_link_wpp_fila}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>WhatsApp</span></a>', unsafe_allow_html=True)
+                    _col_wpp_fila.markdown(f'<a href="{_link_wpp_fila}" target="_blank" rel="noopener noreferrer" class="btn-acao-wpp">{SVG_WHATSAPP}<span>WhatsApp</span></a>', unsafe_allow_html=True)
                 else:
-                    _col_wpp.caption("Sem WhatsApp")
-                _col_atender.button(
+                    _col_wpp_fila.caption("Sem WhatsApp")
+                _col_atender_fila.button(
                     "Atender", key=f"atender_fila_{_lead_fila['CNPJ']}",
                     on_click=atender_lead_da_fila, args=(_lead_fila["CNPJ"],),
                     use_container_width=True,
@@ -4019,22 +4279,23 @@ elif visao_atual == "Fila do dia":
     if df_contatos.empty:
         st.info("Nenhuma tarefa registrada ainda. Atenda um lead da fila do dia para o primeiro cartão aparecer aqui.")
     else:
-        _colunas_kanban = st.columns(len(_status_kanban))
-        for _col_kanban, _status_kanban_atual in zip(_colunas_kanban, _status_kanban):
-            with _col_kanban:
-                _cartoes = df_contatos[df_contatos["status"] == _status_kanban_atual]
-                st.markdown(f"**{_status_kanban_atual}** ({len(_cartoes)})")
-                if _cartoes.empty:
-                    st.caption("Nenhum cartão.")
-                for _, _cartao in _cartoes.head(30).iterrows():
-                    with st.container(border=True):
-                        st.markdown(f"**{_cartao['empresa']}**")
-                        if str(_cartao["data_retorno"]).strip():
-                            st.caption(f"Retorno: {_cartao['data_retorno']}")
-                        if str(_cartao["observacao"]).strip():
-                            st.caption(str(_cartao["observacao"])[:120])
-                if len(_cartoes) > 30:
-                    st.caption(f"E mais {len(_cartoes) - 30} cartão(ões) nesta coluna.")
+        with st.container(key="tz_kanban"):
+            _colunas_kanban = st.columns(len(_status_kanban))
+            for _col_kanban, _status_kanban_atual in zip(_colunas_kanban, _status_kanban):
+                with _col_kanban:
+                    _cartoes = df_contatos[df_contatos["status"] == _status_kanban_atual]
+                    st.markdown(f"**{_status_kanban_atual}** ({len(_cartoes)})")
+                    if _cartoes.empty:
+                        st.caption("Nenhum cartão.")
+                    for _, _cartao in _cartoes.head(30).iterrows():
+                        with st.container(border=True):
+                            st.markdown(f"**{_cartao['empresa']}**")
+                            if str(_cartao["data_retorno"]).strip():
+                                st.caption(f"Retorno: {_cartao['data_retorno']}")
+                            if str(_cartao["observacao"]).strip():
+                                st.caption(str(_cartao["observacao"])[:120])
+                    if len(_cartoes) > 30:
+                        st.caption(f"E mais {len(_cartoes) - 30} cartão(ões) nesta coluna.")
 
     st.divider()
     st.subheader("Exportação da Base Filtrada (Lotes de até 50 Leads)")
