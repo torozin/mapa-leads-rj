@@ -3629,9 +3629,19 @@ if visao_atual == "Mapa":
         lat_centro, lon_centro = _ponto_ativo_mapa
         zoom_inicial = max(zoom_inicial, 16)
 
-    # Basemap limpo e editorial (CartoDB positron, cinza claro):
-    # combina com o off-white da marca e destaca clusters e pins.
-    mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="CartoDB positron")
+    # Basemap OpenStreetMap (sem chave nem token): o visual limpo e
+    # editorial vem do filtro CSS sobre a camada de tiles, injetado no
+    # HTML do Folium logo abaixo; clusters e pins ficam intactos.
+    mapa = folium.Map(location=[lat_centro, lon_centro], zoom_start=zoom_inicial, tiles="OpenStreetMap")
+    mapa.get_root().header.add_child(
+        folium.Element("""
+        <style>
+          .leaflet-tile-pane {
+            filter: grayscale(82%) sepia(8%) brightness(1.04) contrast(0.92);
+          }
+        </style>
+        """)
+    )
 
     if raio_km_valor is not None:
         folium.Marker(
