@@ -7,6 +7,7 @@ import io
 import gc
 import ipaddress
 import base64
+import uuid
 import urllib.request
 import urllib.parse
 from datetime import datetime, date, timedelta, timezone
@@ -47,6 +48,11 @@ from auth_db import (
     registrar_acesso,
     obter_sessao_token,
     limpar_sessao_unica,
+    avaliar_dispositivo,
+    registrar_dispositivo,
+    marcar_outros_dispositivos_exigem_codigo,
+    solicitar_codigo_2fa,
+    verificar_codigo_2fa,
 )
 from pagamentos_gateway import (
     VALOR_CHEIO_PRO,
@@ -651,6 +657,14 @@ def _iniciar_sessao_unica(tipo):
     if token:
         st.session_state["sessao_token"] = token
         st.session_state["_sessao_verificada_em"] = time.time()
+        # Anti-revezamento do 2FA: este aparelho assumiu a sessao, os
+        # demais voltam a exigir codigo no proximo login por senha.
+        try:
+            marcar_outros_dispositivos_exigem_codigo(
+                usuario_atual["id"], st.session_state.get("_disp_token")
+            )
+        except Exception:
+            pass
 
 
 def _registrar_acesso_atual(tipo):
@@ -744,6 +758,48 @@ if st.session_state.get("usuario") is None and not st.session_state.get("_cookie
         if _ok:
             st.session_state["usuario"] = _res
             _iniciar_sessao_unica("cookie")
+
+# --- APARELHO CONFIÁVEL DO 2FA ---
+# Cookie próprio com um token aleatório por navegador. O banco guarda só o
+# hash; a janela de confiança (24h) e o anti-revezamento vivem no servidor.
+# O CookieManager demora um rerun para devolver os cookies, então o valor
+# do cookie, quando chega, sempre vence o candidato da sessão. O cookie só
+# é gravado depois de um login concluído (função abaixo), para nunca
+# sobrescrever um aparelho já reconhecido com um token novo por engano.
+_disp_cookie = None
+try:
+    _disp_cookie = st.context.cookies.get("torozin_disp")
+except Exception:
+    _disp_cookie = None
+if not _disp_cookie and _cookie_manager is not None:
+    try:
+        _disp_cookie = _cookie_manager.get(cookie="torozin_disp")
+    except Exception:
+        _disp_cookie = None
+if _disp_cookie:
+    st.session_state["_disp_token"] = _disp_cookie
+elif not st.session_state.get("_disp_token"):
+    st.session_state["_disp_token"] = uuid.uuid4().hex + uuid.uuid4().hex
+
+
+def _gravar_cookie_dispositivo():
+    """Grava o cookie do aparelho (30 dias) com o token da sessão."""
+    _token_disp = st.session_state.get("_disp_token")
+    if not _token_disp or _cookie_manager is None:
+        return
+    if st.session_state.get("_disp_cookie_gravado") == _token_disp:
+        return
+    st.session_state["_disp_cookie_gravado"] = _token_disp
+    try:
+        _cookie_manager.set(
+            cookie="torozin_disp",
+            val=_token_disp,
+            expires_at=datetime.now() + timedelta(days=30),
+            secure=True,
+            same_site="lax",
+        )
+    except Exception:
+        pass
 if "ponto_clicado" not in st.session_state:
     st.session_state["ponto_clicado"] = None
 # Viewport e area do mapa persistem na sessao: sem isso, o rerun apos o
@@ -1217,20 +1273,78 @@ if st.session_state["usuario"] is None:
                         st.rerun()
 
                 if st.session_state["modo_auth"] == "entrar":
-                    with st.form("form_login"):
-                        email_login = st.text_input("E-mail cadastrado", placeholder="seuemail@empresa.com.br", key="email_login_input")
-                        senha_login = st.text_input("Senha", type="password", placeholder="Sua senha")
-                        if st.form_submit_button("Acessar Plataforma", use_container_width=True):
-                            if not email_login or not senha_login:
-                                st.warning("Informe seu e-mail e senha.")
-                            else:
-                                ok, resultado = autenticar_usuario(email_login, senha_login)
-                                if ok:
-                                    st.session_state["usuario"] = resultado
+                    _mfa = st.session_state.get("mfa_pendente")
+                    if _mfa:
+                        st.markdown(
+                            """
+                            <div style="background-color: #FFFBEB; border: 1.5px solid #FDE68A; border-radius: 10px;
+                                        padding: 10px 14px; margin-bottom: 10px; text-align: center;">
+                                <span style="color: #92400E; font-weight: 800; font-size: 13.5px; display: block;">
+                                    🔐 Confirme que é você
+                                </span>
+                                <span style="color: #78350F; font-size: 12px;">
+                                    Enviamos um código de 6 dígitos para o seu e-mail. Ele vale por 10 minutos.
+                                </span>
+                            </div>
+                            """,
+                            unsafe_allow_html=True,
+                        )
+                        with st.form("form_mfa"):
+                            codigo_mfa = st.text_input("Código de 6 dígitos", placeholder="000000", max_chars=6)
+                            if st.form_submit_button("Confirmar código", use_container_width=True):
+                                ok_mfa, msg_mfa = verificar_codigo_2fa(_mfa.get("_access_token", ""), codigo_mfa)
+                                if ok_mfa:
+                                    _ip_mfa, _ua_mfa = _ip_e_user_agent_atual()
+                                    registrar_dispositivo(_mfa["id"], st.session_state.get("_disp_token"), _ua_mfa)
+                                    st.session_state.pop("mfa_pendente", None)
+                                    st.session_state["usuario"] = _mfa
                                     _iniciar_sessao_unica("login_senha")
                                     st.rerun()
                                 else:
-                                    st.error(resultado)
+                                    st.error(msg_mfa)
+                        c_mfa1, c_mfa2 = st.columns(2)
+                        with c_mfa1:
+                            if st.button("Reenviar código", key="btn_mfa_reenviar", use_container_width=True):
+                                ok_r, msg_r2 = solicitar_codigo_2fa(_mfa.get("_access_token", ""))
+                                if ok_r:
+                                    st.success(msg_r2)
+                                else:
+                                    st.error(msg_r2)
+                        with c_mfa2:
+                            if st.button("Cancelar", key="btn_mfa_cancelar", use_container_width=True):
+                                st.session_state.pop("mfa_pendente", None)
+                                st.rerun()
+                    else:
+                        with st.form("form_login"):
+                            email_login = st.text_input("E-mail cadastrado", placeholder="seuemail@empresa.com.br", key="email_login_input")
+                            senha_login = st.text_input("Senha", type="password", placeholder="Sua senha")
+                            if st.form_submit_button("Acessar Plataforma", use_container_width=True):
+                                if not email_login or not senha_login:
+                                    st.warning("Informe seu e-mail e senha.")
+                                else:
+                                    ok, resultado = autenticar_usuario(email_login, senha_login)
+                                    if ok:
+                                        _precisa, _primeiro = avaliar_dispositivo(
+                                            resultado["id"],
+                                            st.session_state.get("_disp_token"),
+                                            resultado.get("_conta_criada_em", ""),
+                                        )
+                                        if not _precisa:
+                                            if _primeiro:
+                                                _ip_l, _ua_l = _ip_e_user_agent_atual()
+                                                registrar_dispositivo(resultado["id"], st.session_state.get("_disp_token"), _ua_l)
+                                            st.session_state["usuario"] = resultado
+                                            _iniciar_sessao_unica("login_senha")
+                                            st.rerun()
+                                        else:
+                                            ok_env, msg_env = solicitar_codigo_2fa(resultado.get("_access_token", ""))
+                                            if ok_env:
+                                                st.session_state["mfa_pendente"] = resultado
+                                                st.rerun()
+                                            else:
+                                                st.error("Não foi possível enviar o código de confirmação. Tente novamente em instantes.")
+                                    else:
+                                        st.error(resultado)
 
                     with st.expander("Esqueci minha senha"):
                         email_rec = st.text_input("Informe seu e-mail cadastrado", value=st.session_state.get("email_login_input", ""), key="rec_email_input", help="Confira também a caixa de spam/lixo eletrônico. O link tem validade limitada.")
@@ -1353,6 +1467,10 @@ st.session_state["usuario"] = usuario
 # Sessao unica: se a conta foi acessada em outro aparelho ou navegador,
 # esta sessao e encerrada aqui (com aviso na tela de login).
 _verificar_sessao_unica()
+
+# Com o usuario logado, garante o cookie do aparelho confiavel do 2FA.
+if st.session_state.get("usuario"):
+    _gravar_cookie_dispositivo()
 
 # Grava/atualiza o cookie de sessao (7 dias) quando ha token novo.
 # CookieManager grava no frontend (mesma origem do app); o components.html

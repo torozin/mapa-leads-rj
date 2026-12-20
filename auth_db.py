@@ -263,6 +263,14 @@ def autenticar_usuario(email: str, senha: str) -> tuple[bool, dict | str]:
             resultado["_refresh_token"] = res_auth.session.refresh_token
         except Exception:
             pass
+        try:
+            resultado["_access_token"] = res_auth.session.access_token
+        except Exception:
+            pass
+        try:
+            resultado["_conta_criada_em"] = str(res_auth.user.created_at or "")
+        except Exception:
+            pass
         return True, resultado
     except Exception as e:
         msg_erro = str(e).lower()
@@ -732,3 +740,170 @@ def limpar_sessao_unica(user_id: str) -> bool:
     except Exception as _e:
         print(f"[sessao_unica] limpar token falhou: {_e}")
         return False
+
+
+# ==============================================================================
+# 2FA POR E-MAIL E APARELHOS CONFIÁVEIS (2026-12-19)
+# ==============================================================================
+# Complementa a sessão única contra o compartilhamento de conta:
+# - O navegador guarda um cookie próprio de aparelho (token aleatório);
+#   no banco (dispositivos_confiaveis) fica só o hash desse token.
+# - Login por senha em aparelho reconhecido e dentro da janela de confiança
+#   de 24h entra sem código. Aparelho novo, janela vencida ou aparelho que
+#   perdeu a sessão para outro (anti-revezamento) pede código de 6 dígitos
+#   enviado ao e-mail do titular pela Edge Function codigo-2fa.
+# - Conta nova (criada há menos de 24h) cadastra o primeiro aparelho sem
+#   código, porque acabou de confirmar o e-mail. Conta existente sem
+#   aparelho cadastrado pede código já no primeiro login após a ativação.
+# - Como na sessão única, falha de banco/função não bloqueia o login:
+#   as funções retornam "sem código" quando a infraestrutura falha.
+
+import hashlib
+import json
+import urllib.request
+
+
+def _hash_dispositivo(token: str) -> str:
+    return hashlib.sha256(str(token or "").encode("utf-8")).hexdigest()
+
+
+def _parse_iso(valor) -> datetime | None:
+    try:
+        return datetime.fromisoformat(str(valor).replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def avaliar_dispositivo(
+    user_id: str, token_dispositivo: str | None, conta_criada_em: str = ""
+) -> tuple[bool, bool]:
+    """Decide se o login por senha precisa de código 2FA.
+
+    Retorna (precisa_codigo, primeiro_aparelho):
+    - primeiro_aparelho True quando é o cadastro do primeiro aparelho de
+      uma conta nova (sem código; o app registra o aparelho em seguida).
+    - Em qualquer falha de consulta, retorna (False, False): o login segue
+      sem código, como acontece com a sessão única indisponível.
+    """
+    try:
+        supabase = get_supabase()
+        res = (
+            supabase.table("dispositivos_confiaveis")
+            .select("*")
+            .eq("user_id", user_id)
+            .execute()
+        )
+        linhas = res.data or []
+    except Exception as _e:
+        print(f"[2fa] avaliar dispositivo falhou: {_e}")
+        return False, False
+
+    token_hash = _hash_dispositivo(token_dispositivo) if token_dispositivo else None
+    agora = datetime.now(timezone.utc)
+    for linha in linhas:
+        if token_hash and linha.get("token_hash") == token_hash:
+            confianca_ate = _parse_iso(linha.get("confianca_ate"))
+            vencida = confianca_ate is None or agora > confianca_ate
+            precisa = bool(linha.get("exige_codigo")) or vencida
+            return precisa, False
+
+    if not linhas:
+        criada = _parse_iso(conta_criada_em)
+        if criada is not None and (agora - criada) < timedelta(hours=24):
+            return False, True
+        return True, False
+
+    return True, False
+
+
+def registrar_dispositivo(user_id: str, token_dispositivo: str, user_agent: str) -> bool:
+    """Cadastra/renova o aparelho como confiável por 24h, sem exigir código."""
+    if not token_dispositivo:
+        return False
+    agora = datetime.now(timezone.utc)
+    try:
+        supabase = get_supabase()
+        supabase.table("dispositivos_confiaveis").upsert(
+            {
+                "user_id": user_id,
+                "token_hash": _hash_dispositivo(token_dispositivo),
+                "user_agent": str(user_agent or ""),
+                "confianca_ate": (agora + timedelta(hours=24)).isoformat(),
+                "exige_codigo": False,
+                "atualizado_em": agora.isoformat(),
+            },
+            on_conflict="user_id,token_hash",
+        ).execute()
+        return True
+    except Exception as _e:
+        print(f"[2fa] registrar dispositivo falhou: {_e}")
+        return False
+
+
+def marcar_outros_dispositivos_exigem_codigo(user_id: str, token_dispositivo: str | None) -> bool:
+    """Anti-revezamento: quando este aparelho assume a sessão, os demais
+    aparelhos da conta voltam a exigir código no próximo login por senha."""
+    if not token_dispositivo:
+        return False
+    try:
+        supabase = get_supabase()
+        supabase.table("dispositivos_confiaveis").update(
+            {
+                "exige_codigo": True,
+                "atualizado_em": datetime.now(timezone.utc).isoformat(),
+            }
+        ).eq("user_id", user_id).neq(
+            "token_hash", _hash_dispositivo(token_dispositivo)
+        ).execute()
+        return True
+    except Exception as _e:
+        print(f"[2fa] marcar outros dispositivos falhou: {_e}")
+        return False
+
+
+def _chamar_funcao_2fa(access_token: str, corpo: dict) -> tuple[bool, dict]:
+    """Chama a Edge Function codigo-2fa com o JWT do próprio usuário."""
+    url = str(st.secrets["SUPABASE_URL"]).rstrip("/") + "/functions/v1/codigo-2fa"
+    dados = json.dumps(corpo).encode("utf-8")
+    req = urllib.request.Request(
+        url,
+        data=dados,
+        method="POST",
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": f"Bearer {access_token}",
+            "apikey": str(st.secrets["SUPABASE_KEY"]),
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=30) as resp:
+            return True, json.loads(resp.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return False, json.loads(e.read().decode("utf-8") or "{}")
+        except Exception:
+            return False, {"erro": f"HTTP {e.code}"}
+    except Exception as e:
+        return False, {"erro": str(e)}
+
+
+def solicitar_codigo_2fa(access_token: str) -> tuple[bool, str]:
+    """Pede o envio do código ao e-mail do titular. (ok, mensagem)."""
+    if not access_token:
+        return False, "Sessão inválida para enviar o código."
+    ok, resp = _chamar_funcao_2fa(access_token, {"acao": "solicitar"})
+    if ok and resp.get("ok"):
+        return True, "Código enviado para o seu e-mail."
+    return False, str(resp.get("erro") or "Não foi possível enviar o código.")
+
+
+def verificar_codigo_2fa(access_token: str, codigo: str) -> tuple[bool, str]:
+    """Confere o código digitado. (ok, mensagem)."""
+    if not access_token:
+        return False, "Sessão inválida para conferir o código."
+    ok, resp = _chamar_funcao_2fa(
+        access_token, {"acao": "verificar", "codigo": str(codigo or "").strip()}
+    )
+    if ok and resp.get("ok"):
+        return True, "Código confirmado."
+    return False, str(resp.get("erro") or "Código incorreto.")
