@@ -6,8 +6,31 @@ import streamlit as st
 from auth_db import get_supabase
 
 VALOR_CHEIO_PRO = 59.90
-VALOR_MENSAL_PRO = 29.90
-PERCENTUAL_DESCONTO = round(((VALOR_CHEIO_PRO - VALOR_MENSAL_PRO) / VALOR_CHEIO_PRO) * 100)  # 50%
+VALOR_PROMO_PRO = 29.90
+VALOR_PRO_POS_PROMO = 39.90
+PROMO_ATE = datetime(2026, 12, 31).date()  # ultimo dia da promocao de lancamento
+
+
+def valor_mensal_pro() -> float:
+    """Preco para NOVAS assinaturas: R$ 29,90 ate 31/12/2026 e R$ 39,90
+    a partir de 01/01/2027 (data de Brasilia). Quem assina na promocao
+    trava o preco por 12 meses: a assinatura nasce no Asaas com o valor
+    do dia e a plataforma nunca altera assinaturas existentes."""
+    try:
+        from zoneinfo import ZoneInfo
+
+        hoje = datetime.now(ZoneInfo("America/Sao_Paulo")).date()
+    except Exception:
+        hoje = datetime.now().date()
+    return VALOR_PROMO_PRO if hoje <= PROMO_ATE else VALOR_PRO_POS_PROMO
+
+
+def promo_vigente() -> bool:
+    return valor_mensal_pro() == VALOR_PROMO_PRO
+
+
+VALOR_MENSAL_PRO = valor_mensal_pro()
+PERCENTUAL_DESCONTO = round(((VALOR_CHEIO_PRO - VALOR_MENSAL_PRO) / VALOR_CHEIO_PRO) * 100)
 
 
 def _asaas_request(endpoint: str, method: str = "GET", payload: dict | None = None) -> tuple[bool, dict]:
@@ -121,7 +144,7 @@ def iniciar_assinatura_pro(perfil: dict, modalidade: str) -> tuple[bool, dict]:
     payload_sub = {
         "customer": customer_id_ou_erro,
         "billingType": modalidade,
-        "value": VALOR_MENSAL_PRO,
+        "value": valor_mensal_pro(),
         "nextDueDate": hoje_str,
         "cycle": "MONTHLY",
         "description": descricoes.get(modalidade, "Torozin PRO - Assinatura Mensal"),

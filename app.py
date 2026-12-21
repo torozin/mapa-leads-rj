@@ -58,6 +58,8 @@ from pagamentos_gateway import (
     VALOR_CHEIO_PRO,
     VALOR_MENSAL_PRO,
     PERCENTUAL_DESCONTO,
+    valor_mensal_pro,
+    promo_vigente,
     iniciar_assinatura_pro,
     sincronizar_status_assinatura_asaas,
     cancelar_assinatura_mantendo_vigencia,
@@ -1165,7 +1167,8 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
     # Caso o usuário NÃO tenha renovação automática ativa -> exibe oferta promocional e opções de pagamento
     elif not perfil_usuario.get("renovacao_automatica"):
         preco_cheio_fmt = f"R$ {VALOR_CHEIO_PRO:,.2f}".replace(".", ",")
-        preco_promo_fmt = f"R$ {VALOR_MENSAL_PRO:,.2f}".replace(".", ",")
+        preco_promo_fmt = f"R$ {valor_mensal_pro():,.2f}".replace(".", ",")
+        economia_fmt = f"R$ {VALOR_CHEIO_PRO - valor_mensal_pro():,.2f}".replace(".", ",")
 
         st.markdown(
             f"""
@@ -1187,7 +1190,7 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
                         {preco_promo_fmt}<span style="font-size: 14px; font-weight: 600; color: #334155;">/mês</span>
                     </div>
                     <div style="font-size: 12px; color: #166534; font-weight: 700;">
-                        Economize R$ 30,00 todos os meses
+                        Economize {economia_fmt} todos os meses
                     </div>
                 </div>
             </div>
@@ -1195,12 +1198,18 @@ def renderizar_checkout_pro(perfil_usuario: dict, uid: str, chave_prefixo: str =
             unsafe_allow_html=True,
         )
 
+        if promo_vigente():
+            st.markdown(
+                "⏰ **Promoção até 31/12/2026:** assinando agora, você trava "
+                "**R$ 29,90/mês por 12 meses**, mesmo depois que o preço subir para R$ 39,90."
+            )
+
         modalidade_ui = st.radio(
             "Escolha a forma de pagamento:",
             options=["CREDIT_CARD", "PIX", "DEBIT_ACCOUNT"],
             key=f"{chave_prefixo}_modalidade",
             format_func=lambda m: {
-                "CREDIT_CARD": "💳 Cartão de Crédito (Aprovação imediata e renovação automática)",
+                "CREDIT_CARD": "💳 Cartão de Crédito (Recomendado: aprovação imediata e renovação automática)",
                 "PIX": "💠 Pix (QR Code / Copia e Cola com liberação em segundos)",
                 "DEBIT_ACCOUNT": "🏦 Débito em Conta Corrente (DCC, autorização bancária recorrente)",
             }[m],
@@ -1502,6 +1511,7 @@ if st.session_state["usuario"] is None:
             '</div>'
             if mascote_b64 else ""
         )
+        preco_hero_fmt = f"R$ {valor_mensal_pro():,.2f}".replace(".", ",")
         st.markdown(
             f"""
             <section class="torozin-hero">
@@ -1512,7 +1522,7 @@ if st.session_state["usuario"] is None:
               <div class="tz-proof">
                 <div><b>+2,29 mi</b><span>CNPJs ativos no RJ (1,07 mi na Capital)</span></div>
                 <div><b>7 dias</b><span>grátis, sem cartão</span></div>
-                <div><b>R$ 29,90</b><span>por mês · de R$ 59,90</span></div>
+                <div><b>{preco_hero_fmt}</b><span>por mês · de R$ 59,90</span></div>
               </div>
               <p style="font-size: 12.5px; color: #667085; margin: 2px 0 0 0;">🔒 Base construída com dados públicos oficiais (Receita Federal / CNPJ)</p>
               <ol class="tz-steps">
@@ -1740,8 +1750,10 @@ if st.session_state["usuario"] is None:
                     "O Torozin organiza dados públicos de empresas (base de CNPJs) para prospecção B2B no RJ. "
                     "Seus dados de cadastro (e-mail e, quando informados, nome, CPF/CNPJ e WhatsApp) são usados para criar e proteger sua conta, "
                     "prestar suporte e processar a assinatura, sem venda dos seus dados pessoais. "
-                    "O teste dura 7 dias, sem cartão; depois, o PRO promocional custa R$ 29,90/mês e pode ser cancelado "
-                    "mantendo o acesso até o fim do período já pago. Dúvidas: suporte pelo WhatsApp abaixo."
+                    "O teste dura 7 dias, sem cartão; depois, o PRO custa "
+                    f"{f'R$ {valor_mensal_pro():,.2f}'.replace('.', ',')}/mês e pode ser cancelado "
+                    "mantendo o acesso até o fim do período já pago. Quem assinar até 31/12/2026 garante "
+                    "R$ 29,90/mês travado por 12 meses. Dúvidas: suporte pelo WhatsApp abaixo."
                 )
                 st.markdown(
                     "[Condições Gerais](https://torozin.com.br/condicoes-gerais.pdf) · "
